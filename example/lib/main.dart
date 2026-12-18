@@ -15,7 +15,7 @@ class WavePlayerExampleApp extends StatefulWidget {
 }
 
 class _WavePlayerExampleAppState extends State<WavePlayerExampleApp> {
-  ThemeMode _themeMode = ThemeMode.light;
+  ThemeMode _themeMode = ThemeMode.dark;
 
   void _toggleTheme() {
     setState(() {

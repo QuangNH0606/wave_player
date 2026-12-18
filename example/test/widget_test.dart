@@ -14,10 +14,10 @@ void main() {
     expect(find.byType(WaveVinylDisc), findsWidgets);
     expect(find.byType(WaveformSlider), findsWidgets);
 
-    // Toggle dark mode via AppBar button
-    await tester.tap(find.byIcon(Icons.dark_mode_outlined));
+    // Toggle light mode via AppBar button (app defaults to dark mode)
+    await tester.tap(find.byIcon(Icons.light_mode_outlined));
     await tester.pump();
-    expect(find.byIcon(Icons.light_mode_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.dark_mode_outlined), findsOneWidget);
 
     // Switch through floating Liquid Glass dock tabs cleanly
     await tester.tap(find.text('Players'));
