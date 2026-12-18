@@ -14,15 +14,15 @@
 <table>
   <tr>
     <td align="center" width="48%">
-      <img src="assets/demo/demo_vinyl.gif" width="290" alt="Collector Vinyl Studio Live Demo" /><br />
+      <img src="assets/demo/demo_vinyl.gif" width="260" alt="Collector Vinyl Studio Live Demo" /><br />
       <strong>Collector Vinyl Turntable</strong><br />
       <sub>33⅓ RPM inertia • Articulated S-tonearm • 6 pressings • 4 responsive layouts</sub>
     </td>
     <td align="center" width="52%">
-      <img src="assets/demo/waves/ribbon.gif" width="320" alt="Liquid Ribbon Waveform" /><br />
-      <img src="assets/demo/waves/dna_helix.gif" width="320" alt="Harmonic Helix Waveform" /><br />
-      <img src="assets/demo/waves/peak_hold.gif" width="320" alt="Studio Peak Waveform" /><br />
-      <img src="assets/demo/waves/constellation.gif" width="320" alt="Starlight Constellation Waveform" /><br />
+      <img src="assets/demo/waves/ribbon.gif" width="290" alt="Liquid Ribbon Waveform" /><br />
+      <img src="assets/demo/waves/dna_helix.gif" width="290" alt="Harmonic Helix Waveform" /><br />
+      <img src="assets/demo/waves/peak_hold.gif" width="290" alt="Studio Peak Waveform" /><br />
+      <img src="assets/demo/waves/constellation.gif" width="290" alt="Starlight Constellation Waveform" /><br />
       <strong>16 Analytical-AA Waveforms</strong><br />
       <sub>256-level SDF circles &amp; GPU vertex-alpha curves • Zero jaggedness on Impeller</sub>
     </td>
@@ -136,226 +136,38 @@ WaveformPlayer.controller(
 
 ## 16 Waveform Styles — Live Previews & Usage
 
-Every style below is rendered live by `WaveformPainter` + `AnalyticalCircleAtlas`, supports custom `activeColor` or multi-stop `activeGradientColors`, and adapts automatically to any width and `devicePixelRatio`.
+Every style below is rendered live by `WaveformPainter` + `AnalyticalCircleAtlas` (2× Retina), supports solid `activeColor` or multi-stop `activeGradientColors`, and adapts automatically to any width and `devicePixelRatio`.
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/ribbon.gif" width="100%" alt="WaveformStyle.ribbon" /><br />
-      <strong>1. Liquid Ribbon</strong> — <code>WaveformStyle.ribbon</code><br />
-      <sub>Symmetric monotone-cubic acoustic envelope with translucent layered fill and twin specular contours.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.ribbon,
-  thumbShape: ThumbShape.none,
+```dart
+// Switch any of the 16 styles with a single enum + optional gradient palette
+WaveformPlayer.asset(
+  'assets/audio/track.mp3',
+  waveformStyle: WaveformStyle.ribbon,        // Pick any enum from the table below
+  thumbShape: ThumbShape.none,                // circle | verticalBar | roundedBar | none
   activeGradientColors: const [
     Color(0xFF38BDF8), Color(0xFF818CF8), Color(0xFFEC4899),
   ],
-)</code></pre>
-    </td>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/dna_helix.gif" width="100%" alt="WaveformStyle.dnaHelix" /><br />
-      <strong>2. Harmonic Helix</strong> — <code>WaveformStyle.dnaHelix</code><br />
-      <sub>Braided bi-phase double helix with vertical acoustic phase rungs and 256-level SDF pearl nodes.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.dnaHelix,
-  thumbShape: ThumbShape.none,
-  activeGradientColors: const [
-    Color(0xFF06B6D4), Color(0xFF818CF8), Color(0xFFF472B6),
-  ],
-)</code></pre>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/peak_hold.gif" width="100%" alt="WaveformStyle.peakHold" /><br />
-      <strong>3. Studio Peak</strong> — <code>WaveformStyle.peakHold</code><br />
-      <sub>Mastering equalizer columns topped with suspended floating peak-hold micro-caps.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.peakHold,
-  thumbShape: ThumbShape.none,
-  activeGradientColors: const [
-    Color(0xFF10B981), Color(0xFFF59E0B), Color(0xFFEF4444),
-  ],
-)</code></pre>
-    </td>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/constellation.gif" width="100%" alt="WaveformStyle.constellation" /><br />
-      <strong>4. Starlight</strong> — <code>WaveformStyle.constellation</code><br />
-      <sub>Connected luminous cubic spline with dual-layer concentric SDF starlight nodes &amp; drop filaments.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.constellation,
-  thumbShape: ThumbShape.none,
-  activeGradientColors: const [
-    Color(0xFF38BDF8), Color(0xFFA855F7), Color(0xFFF472B6),
-  ],
-)</code></pre>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/pulse_line.gif" width="100%" alt="WaveformStyle.pulseLine" /><br />
-      <strong>5. Acoustic ECG</strong> — <code>WaveformStyle.pulseLine</code><br />
-      <sub>Bipolar oscillographic impulse trace across a studio axis with SDF round joins &amp; crest rings.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.pulseLine,
-  thumbShape: ThumbShape.none,
-  activeGradientColors: const [
-    Color(0xFF34D399), Color(0xFF06B6D4), Color(0xFF3B82F6),
-  ],
-)</code></pre>
-    </td>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/stepped.gif" width="100%" alt="WaveformStyle.stepped" /><br />
-      <strong>6. Digital Staircase</strong> — <code>WaveformStyle.stepped</code><br />
-      <sub>Architectural orthogonal stepped contour inspired by modular synthesizers and DAW metering.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.stepped,
-  thumbShape: ThumbShape.none,
-  activeGradientColors: const [
-    Color(0xFFFB923C), Color(0xFFF43F5E), Color(0xFFEC4899),
-  ],
-)</code></pre>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/gradient_wave.gif" width="100%" alt="WaveformStyle.gradientWave" /><br />
-      <strong>7. Iridescent</strong> — <code>WaveformStyle.gradientWave</code><br />
-      <sub>Centered slender capsules rendered with a smooth multi-stop spectral gradient shader.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.gradientWave,
-  activeGradientColors: const [
-    Color(0xFF38BDF8), Color(0xFF818CF8),
-    Color(0xFFF472B6), Color(0xFFFB923C),
-  ],
-)</code></pre>
-    </td>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/oscilloscope.gif" width="100%" alt="WaveformStyle.oscilloscope" /><br />
-      <strong>8. Siri Wave</strong> — <code>WaveformStyle.oscilloscope</code><br />
-      <sub>Multi-strand interwoven harmonic silk ribbons with continuous infinite phase motion.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.oscilloscope,
-  thumbShape: ThumbShape.none,
-  activeGradientColors: const [
-    Color(0xFF38BDF8), Color(0xFF818CF8), Color(0xFFF472B6),
-  ],
-)</code></pre>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/smooth_line.gif" width="100%" alt="WaveformStyle.smoothLine" /><br />
-      <strong>9. Aurora</strong> — <code>WaveformStyle.smoothLine</code><br />
-      <sub>Layered translucent Liquid Glass area curve with an analytical anti-aliased contour stroke.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.smoothLine,
-  thumbShape: ThumbShape.none,
-  activeGradientColors: const [
-    Color(0xFFFA2D48), Color(0xFFF472B6), Color(0xFFFB923C),
-  ],
-)</code></pre>
-    </td>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/mirrored.gif" width="100%" alt="WaveformStyle.mirrored" /><br />
-      <strong>10. Mirrored</strong> — <code>WaveformStyle.mirrored</code><br />
-      <sub>SoundCloud-style asymmetric bars above a crisp hairline axis with subtle glass reflection below.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.mirrored,
-  activeGradientColors: const [
-    Color(0xFF0EA5E9), Color(0xFF6366F1),
-  ],
-)</code></pre>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/needle.gif" width="100%" alt="WaveformStyle.needle" /><br />
-      <strong>11. Silk Needle</strong> — <code>WaveformStyle.needle</code><br />
-      <sub>High-density optical-fiber vertical filaments balanced across a 1px center reference line.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.needle,
-  activeGradientColors: const [
-    Color(0xFFF43F5E), Color(0xFFEC4899), Color(0xFFA855F7),
-  ],
-)</code></pre>
-    </td>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/dot_matrix.gif" width="100%" alt="WaveformStyle.dotMatrix" /><br />
-      <strong>12. Liquid Pearl</strong> — <code>WaveformStyle.dotMatrix</code><br />
-      <sub>Radial halftone droplet matrix rendered in a single batched 256-level SDF <code>drawAtlas</code> pass.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.dotMatrix,
-  activeGradientColors: const [
-    Color(0xFF6366F1), Color(0xFFA855F7), Color(0xFFEC4899),
-  ],
-)</code></pre>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/segmented.gif" width="100%" alt="WaveformStyle.segmented" /><br />
-      <strong>13. Glass VU</strong> — <code>WaveformStyle.segmented</code><br />
-      <sub>Classic studio micro-LED VU meter columns snapped cleanly to physical pixel rows.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.segmented,
-  activeGradientColors: const [
-    Color(0xFFFF2D55), Color(0xFFFF5E3A), Color(0xFFFF9500),
-  ],
-)</code></pre>
-    </td>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/lollipop.gif" width="100%" alt="WaveformStyle.lollipop" /><br />
-      <strong>14. Glass Pins</strong> — <code>WaveformStyle.lollipop</code><br />
-      <sub>Slender vertical stems capped with crisp analytical SDF pearl nodes.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.lollipop,
-  activeGradientColors: const [
-    Color(0xFF06B6D4), Color(0xFF14B8A6), Color(0xFF3B82F6),
-  ],
-)</code></pre>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/bars.gif" width="100%" alt="WaveformStyle.bars" /><br />
-      <strong>15. Silk Bars</strong> — <code>WaveformStyle.bars</code><br />
-      <sub>Centered pixel-aligned rounded capsules—ideal for voice notes, podcasts, and compact pills.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.bars,
-  thumbShape: ThumbShape.verticalBar,
-  activeColor: const Color(0xFFFA2D48),
-)</code></pre>
-    </td>
-    <td width="50%" valign="top">
-      <img src="assets/demo/waves/bottom_aligned.gif" width="100%" alt="WaveformStyle.bottomAligned" /><br />
-      <strong>16. Horizon EQ</strong> — <code>WaveformStyle.bottomAligned</code><br />
-      <sub>Rising equalizer capsules anchored cleanly to a bottom hairline baseline.</sub>
-<pre><code class="language-dart">WaveformPlayer.asset(
-  'assets/track.mp3',
-  waveformStyle: WaveformStyle.bottomAligned,
-  activeGradientColors: const [
-    Color(0xFF38BDF8), Color(0xFF3B82F6), Color(0xFF6366F1),
-  ],
-)</code></pre>
-    </td>
-  </tr>
-</table>
+)
+```
+
+| Live Preview | Style & Visual Signature | Usage (`WaveformStyle` & Palette) |
+| :---: | :--- | :--- |
+| <img src="assets/demo/waves/ribbon.gif" width="280" alt="WaveformStyle.ribbon" /> | **1. Liquid Ribbon**<br />Symmetric monotone-cubic acoustic envelope with translucent layered fill and twin specular contours. | `WaveformStyle.ribbon`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#818CF8` → `#EC4899` |
+| <img src="assets/demo/waves/dna_helix.gif" width="280" alt="WaveformStyle.dnaHelix" /> | **2. Harmonic Helix**<br />Braided bi-phase double helix with vertical acoustic phase rungs and 256-level SDF pearl nodes. | `WaveformStyle.dnaHelix`<br />`thumbShape: ThumbShape.none`<br />`#06B6D4` → `#818CF8` → `#F472B6` |
+| <img src="assets/demo/waves/peak_hold.gif" width="280" alt="WaveformStyle.peakHold" /> | **3. Studio Peak**<br />Mastering equalizer columns topped with suspended floating peak-hold micro-caps. | `WaveformStyle.peakHold`<br />`thumbShape: ThumbShape.none`<br />`#10B981` → `#F59E0B` → `#EF4444` |
+| <img src="assets/demo/waves/constellation.gif" width="280" alt="WaveformStyle.constellation" /> | **4. Starlight**<br />Connected luminous cubic spline with dual-layer concentric SDF starlight nodes & drop filaments. | `WaveformStyle.constellation`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#A855F7` → `#F472B6` |
+| <img src="assets/demo/waves/pulse_line.gif" width="280" alt="WaveformStyle.pulseLine" /> | **5. Acoustic ECG**<br />Bipolar oscillographic impulse trace across a studio axis with SDF round joins & crest rings. | `WaveformStyle.pulseLine`<br />`thumbShape: ThumbShape.none`<br />`#34D399` → `#06B6D4` → `#3B82F6` |
+| <img src="assets/demo/waves/stepped.gif" width="280" alt="WaveformStyle.stepped" /> | **6. Digital Staircase**<br />Architectural orthogonal stepped contour inspired by modular synthesizers and DAW metering. | `WaveformStyle.stepped`<br />`thumbShape: ThumbShape.none`<br />`#FB923C` → `#F43F5E` → `#EC4899` |
+| <img src="assets/demo/waves/gradient_wave.gif" width="280" alt="WaveformStyle.gradientWave" /> | **7. Iridescent**<br />Centered slender capsules rendered with a smooth multi-stop spectral gradient shader. | `WaveformStyle.gradientWave`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#818CF8` → `#F472B6` → `#FB923C` |
+| <img src="assets/demo/waves/oscilloscope.gif" width="280" alt="WaveformStyle.oscilloscope" /> | **8. Siri Wave**<br />Multi-strand interwoven harmonic silk ribbons with continuous infinite phase motion. | `WaveformStyle.oscilloscope`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#818CF8` → `#F472B6` |
+| <img src="assets/demo/waves/smooth_line.gif" width="280" alt="WaveformStyle.smoothLine" /> | **9. Aurora**<br />Layered translucent Liquid Glass area curve with an analytical anti-aliased contour stroke. | `WaveformStyle.smoothLine`<br />`thumbShape: ThumbShape.none`<br />`#FA2D48` → `#F472B6` → `#FB923C` |
+| <img src="assets/demo/waves/mirrored.gif" width="280" alt="WaveformStyle.mirrored" /> | **10. Mirrored**<br />SoundCloud-style asymmetric bars above a crisp hairline axis with subtle glass reflection below. | `WaveformStyle.mirrored`<br />`thumbShape: ThumbShape.none`<br />`#0EA5E9` → `#6366F1` |
+| <img src="assets/demo/waves/needle.gif" width="280" alt="WaveformStyle.needle" /> | **11. Silk Needle**<br />High-density optical-fiber vertical filaments balanced across a 1px center reference line. | `WaveformStyle.needle`<br />`thumbShape: ThumbShape.none`<br />`#F43F5E` → `#EC4899` → `#A855F7` |
+| <img src="assets/demo/waves/dot_matrix.gif" width="280" alt="WaveformStyle.dotMatrix" /> | **12. Liquid Pearl**<br />Radial halftone droplet matrix rendered in a single batched 256-level SDF `drawAtlas` pass. | `WaveformStyle.dotMatrix`<br />`thumbShape: ThumbShape.none`<br />`#6366F1` → `#A855F7` → `#EC4899` |
+| <img src="assets/demo/waves/segmented.gif" width="280" alt="WaveformStyle.segmented" /> | **13. Glass VU**<br />Classic studio micro-LED VU meter columns snapped cleanly to physical pixel rows. | `WaveformStyle.segmented`<br />`thumbShape: ThumbShape.none`<br />`#FF2D55` → `#FF5E3A` → `#FF9500` |
+| <img src="assets/demo/waves/lollipop.gif" width="280" alt="WaveformStyle.lollipop" /> | **14. Glass Pins**<br />Slender vertical stems capped with crisp analytical SDF pearl nodes. | `WaveformStyle.lollipop`<br />`thumbShape: ThumbShape.none`<br />`#06B6D4` → `#14B8A6` → `#3B82F6` |
+| <img src="assets/demo/waves/bars.gif" width="280" alt="WaveformStyle.bars" /> | **15. Silk Bars**<br />Centered pixel-aligned rounded capsules—ideal for voice notes, podcasts, and compact pills. | `WaveformStyle.bars`<br />`thumbShape: ThumbShape.verticalBar`<br />`#FA2D48` → `#FF6B8B` |
+| <img src="assets/demo/waves/bottom_aligned.gif" width="280" alt="WaveformStyle.bottomAligned" /> | **16. Horizon EQ**<br />Rising equalizer capsules anchored cleanly to a bottom hairline baseline. | `WaveformStyle.bottomAligned`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#3B82F6` → `#6366F1` |
 
 ### Standalone `WaveformSlider` & Customization
 
