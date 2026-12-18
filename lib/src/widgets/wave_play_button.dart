@@ -3,13 +3,12 @@ import 'package:flutter/material.dart';
 import '../theme/wave_player_theme.dart';
 import 'wave_button_glow.dart';
 
-/// Accessible, precision-crafted play/pause/loading/retry button for audio
-/// players.
+/// Accessible, animated play/pause/loading/retry button for audio players.
 ///
-/// Renders an optically centered rounded Play triangle and balanced Pause bars
-/// by default (avoiding Material's visually off-center default play triangle),
-/// with tactile press scaling, safe partial custom icon overrides, loading
-/// indicator, error retry state, and opt-in glow rings via [WaveButtonGlow].
+/// Uses Material's morphing [AnimatedIcons.play_pause] with animated concentric
+/// glow rings ([WaveButtonGlow]) and a soft elevation shadow by default, while
+/// supporting safe partial custom icon overrides ([playIcon] / [pauseIcon]),
+/// custom [animatedIcon], loading indicator, and error retry state.
 class WavePlayButton extends StatefulWidget {
   /// Creates a [WavePlayButton].
   const WavePlayButton({
@@ -26,13 +25,13 @@ class WavePlayButton extends StatefulWidget {
     this.pauseIcon,
     this.animatedIcon,
     this.iconSize,
-    this.animationDuration = const Duration(milliseconds: 200),
-    this.showGlow = false,
+    this.animationDuration = const Duration(milliseconds: 280),
+    this.showGlow = true,
     this.glowColor,
     this.glowDuration = const Duration(milliseconds: 1100),
-    this.glowRadiusFactor = 0.20,
+    this.glowRadiusFactor = 0.22,
     this.glowCount = 2,
-    this.showShadow = false,
+    this.showShadow = true,
     this.semanticPlayLabel = 'Play audio',
     this.semanticPauseLabel = 'Pause audio',
     this.semanticRetryLabel = 'Retry loading audio',
@@ -223,7 +222,7 @@ class _WavePlayButtonState extends State<WavePlayButton>
                 width: widget.size,
                 height: widget.size,
                 child: Center(
-                  child: _buildIconContent(fgColor, dpr),
+                  child: _buildIconContent(fgColor),
                 ),
               ),
             ),
@@ -246,7 +245,7 @@ class _WavePlayButtonState extends State<WavePlayButton>
     return button;
   }
 
-  Widget _buildIconContent(Color fgColor, double dpr) {
+  Widget _buildIconContent(Color fgColor) {
     final iconSize = _effectiveIconSize;
 
     if (widget.isLoading) {
@@ -294,112 +293,11 @@ class _WavePlayButtonState extends State<WavePlayButton>
       );
     }
 
-    if (widget.animatedIcon != null) {
-      return AnimatedIcon(
-        icon: widget.animatedIcon!,
-        progress: _iconController,
-        color: fgColor,
-        size: iconSize * 1.15,
-      );
-    }
-
-    // Precision optically-centered rounded Play / Pause glyph (Apple Music / Spotify feel).
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 160),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: (child, animation) => FadeTransition(
-        opacity: animation,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: 0.78, end: 1.0).animate(animation),
-          child: child,
-        ),
-      ),
-      child: CustomPaint(
-        key: ValueKey<bool>(widget.isPlaying),
-        size: Size.square(iconSize),
-        painter: _OpticalPlayPausePainter(
-          isPlaying: widget.isPlaying,
-          color: fgColor,
-          dpr: dpr,
-        ),
-      ),
+    return AnimatedIcon(
+      icon: widget.animatedIcon ?? AnimatedIcons.play_pause,
+      progress: _iconController,
+      color: fgColor,
+      size: iconSize * 1.15,
     );
   }
-}
-
-/// Draws an optically centered rounded Play triangle (nudged right so its visual
-/// center of mass sits dead-center in a circle) and crisp balanced Pause pills.
-class _OpticalPlayPausePainter extends CustomPainter {
-  const _OpticalPlayPausePainter({
-    required this.isPlaying,
-    required this.color,
-    required this.dpr,
-  });
-
-  final bool isPlaying;
-  final Color color;
-  final double dpr;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = true;
-
-    if (isPlaying) {
-      final safeDpr = dpr > 0 ? dpr : 1.0;
-      double snap(double v) => (v * safeDpr).roundToDouble() / safeDpr;
-      final barW = snap(size.width * 0.27);
-      final barH = snap(size.height * 0.84);
-      final gap = snap(size.width * 0.22);
-      final top = snap((size.height - barH) / 2);
-      final left1 = snap((size.width - (barW * 2 + gap)) / 2);
-      final left2 = left1 + barW + gap;
-      final r = Radius.circular(barW * 0.42);
-
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(left1, top, barW, barH), r),
-        paint,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(left2, top, barW, barH), r),
-        paint,
-      );
-      return;
-    }
-
-    // Optically centered rounded triangle shifted ~9% right.
-    final w = size.width;
-    final h = size.height;
-    final left = w * 0.18;
-    final right = w * 0.90;
-    final top = h * 0.10;
-    final bottom = h * 0.90;
-    final midY = h * 0.50;
-    final corner = w * 0.11;
-
-    final path = Path()
-      ..moveTo(left, top + corner)
-      ..quadraticBezierTo(left, top, left + corner * 1.15, top + corner * 0.52)
-      ..lineTo(right - corner * 1.1, midY - corner * 0.58)
-      ..quadraticBezierTo(
-        right,
-        midY,
-        right - corner * 1.1,
-        midY + corner * 0.58,
-      )
-      ..lineTo(left + corner * 1.15, bottom - corner * 0.52)
-      ..quadraticBezierTo(left, bottom, left, bottom - corner)
-      ..close();
-
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _OpticalPlayPausePainter oldDelegate) =>
-      oldDelegate.isPlaying != isPlaying ||
-      oldDelegate.color != color ||
-      oldDelegate.dpr != dpr;
 }

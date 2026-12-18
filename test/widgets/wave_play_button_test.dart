@@ -69,5 +69,19 @@ void main() {
       await tester.pump();
       expect(retried, isTrue);
     });
+
+    testWidgets('uses morphing AnimatedIcon and WaveButtonGlow by default',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: WavePlayButton(isPlaying: false),
+          ),
+        ),
+      );
+
+      expect(find.byType(AnimatedIcon), findsOneWidget);
+      expect(find.byType(WaveButtonGlow), findsOneWidget);
+    });
   });
 }
