@@ -415,7 +415,7 @@ WaveformPlayer.controller(
         const SizedBox(width: 6),
         WaveSpeedButton(
           speed: state.speed,
-          onPressed: () => ctrl.cycleSpeed(),
+          onSpeedChanged: ctrl.setSpeed,
         ),
       ],
     );
@@ -448,9 +448,8 @@ await controller.togglePlayPause();
 await controller.stop();
 await controller.seek(const Duration(seconds: 30));
 await controller.seekBy(const Duration(seconds: 10));
-await controller.seekToFraction(0.5);
+await controller.seekToPercentage(0.5);
 await controller.setSpeed(1.5);
-await controller.cycleSpeed([1.0, 1.25, 1.5, 2.0]);
 await controller.setVolume(0.8);
 await controller.setLoopMode(WaveLoopMode.one);
 await controller.retry();                  // Reloads source after a network error
@@ -532,7 +531,7 @@ WavePlayerThemeScope(
 
 `CompositeWaveformExtractor` automatically resolves amplitudes through a 5-tier pipeline with concurrent in-flight request coalescing (so identical URLs/assets mounted simultaneously only extract once):
 
-1. **Precomputed peaks (`source.precomputedWaveform`)** — Instant, zero decoding cost.
+1. **Precomputed peaks (`source.waveform`)** — Instant, zero decoding cost.
 2. **LRU `WaveformCache` + `O(N)` `WaveformResampler`** — Reuses cached peaks across rebuilds and resizes cleanly to any bar count (`peak`, `rms`, `average`).
 3. **Pure-Dart Isolate RIFF/WAVE PCM Parser (`WavPcmParser`)** — Parses `8/16/24/32-bit PCM` and `32-bit IEEE Float` WAV files off the UI thread.
 4. **Web Audio API (`WebAudioWaveformExtractor`)** — Decodes MP3/AAC/OGG/WAV natively via `AudioContext.decodeAudioData` on Flutter Web.
