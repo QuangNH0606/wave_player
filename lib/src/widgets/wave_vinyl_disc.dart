@@ -1596,10 +1596,10 @@ class _TonearmPainter extends CustomPainter {
 
     // Mathematically exact groove tracking:
     //   restAngle (-0.06 rad) -> cleanly outside platter rim (1.18 R), inside armrest clip.
-    //   outerGroove (+0.20 rad) -> outer Track 1 lead-in groove (0.86 R).
-    //   innerGroove (+0.51 rad) -> inner Track 4 run-out groove (0.45 R).
+    //   outerGroove (+0.22 rad) -> outer Track 1 lead-in groove (0.86 R).
+    //   innerGroove (+0.53 rad) -> inner Track 4 run-out groove (0.45 R).
     const restAngle = -0.06;
-    final trackAngle = 0.20 + progress.clamp(0.0, 1.0) * 0.31;
+    final trackAngle = 0.22 + progress.clamp(0.0, 1.0) * 0.31;
     final smoothSwing = Curves.easeInOutCubic.transform(swing.clamp(0.0, 1.0));
     final smoothDrop = Curves.easeOutCubic.transform(drop.clamp(0.0, 1.0));
     final armAngle = restAngle + (trackAngle - restAngle) * smoothSwing;
@@ -1654,27 +1654,46 @@ class _TonearmPainter extends CustomPainter {
     canvas.rotate(armAngle);
 
     final armLen = discRadius * 1.24;
-    final bendY = armLen * 0.72;
-    final headEnd = Offset(-discRadius * 0.145, armLen);
+    final bendY = armLen * 0.64;
+    final bendCtrl = Offset(0, armLen * 0.80);
+    final headEnd = Offset(-discRadius * 0.105, armLen);
+    // Exact analytical tangent at the end of the J-arm Bezier (~22 deg, Technics standard)
+    // so the headshell aligns seamlessly with zero kink at the collar joint.
+    final tangentDelta = headEnd - bendCtrl;
+    final headTangentAngle = math.atan2(-tangentDelta.dx, tangentDelta.dy);
 
-    final armPath = Path()
-      ..moveTo(0, -baseR * 1.12)
-      ..lineTo(0, bendY)
-      ..quadraticBezierTo(0, armLen * 0.89, headEnd.dx, headEnd.dy);
+    // Sample smooth J-arm centerline points for 256-level GPU vertex-alpha AA rendering.
+    final armPoints = <Offset>[
+      Offset(0, -baseR * 1.12),
+      Offset(0, bendY),
+    ];
+    const bendSteps = 14;
+    final p0 = Offset(0, bendY);
+    for (var i = 1; i <= bendSteps; i++) {
+      final t = i / bendSteps;
+      final inv = 1.0 - t;
+      armPoints.add(
+        Offset(
+          inv * inv * p0.dx + 2 * inv * t * bendCtrl.dx + t * t * headEnd.dx,
+          inv * inv * p0.dy + 2 * inv * t * bendCtrl.dy + t * t * headEnd.dy,
+        ),
+      );
+    }
 
-    // Dynamic elevation shadow: tighter when stylus touches vinyl, deeper/softer when lifted!
+    // Dynamic elevation shadow: tighter when stylus touches vinyl, softer when lifted.
     final liftHeight = 1.0 - smoothDrop * 0.55;
+    final tubeW = math.max(3.2, discRadius * 0.044);
+    final shadowAlpha =
+        (isDarkSurface ? 0.38 : 0.15) * (0.75 + 0.25 * smoothDrop);
     canvas.save();
-    canvas.translate(2.5 + 3.0 * liftHeight, 3.5 + 4.0 * liftHeight);
-    canvas.drawPath(
-      armPath,
-      Paint()
-        ..isAntiAlias = true
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(3.4, discRadius * 0.048)
-        ..strokeCap = StrokeCap.round
-        ..color = Colors.black.withValues(
-            alpha: (isDarkSurface ? 0.42 : 0.16) * (0.75 + 0.25 * smoothDrop)),
+    canvas.translate(2.4 + 2.8 * liftHeight, 3.2 + 3.6 * liftHeight);
+    drawAnalyticalCurve(
+      canvas: canvas,
+      points: armPoints,
+      strokeWidth: tubeW * 1.12,
+      dpr: safeDpr,
+      aaPixels: 2.2,
+      colorAt: (_) => Colors.black.withValues(alpha: shadowAlpha),
     );
     canvas.restore();
 
@@ -1715,57 +1734,50 @@ class _TonearmPainter extends CustomPainter {
         ..color = const Color(0xFF14161E),
     );
 
-    // 3D-shaded S-tonearm tube (clean metallic shading without jagged dark stroke rim).
-    final tubeW = math.max(3.2, discRadius * 0.044);
-    canvas.drawPath(
-      armPath,
-      Paint()
-        ..isAntiAlias = true
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = tubeW
-        ..strokeCap = StrokeCap.round
-        ..shader = LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [metalMid, metalLight, metalMid],
-        ).createShader(
-          Rect.fromLTWH(
-              -discRadius * 0.2, -baseR, discRadius * 0.4, armLen + baseR),
-        ),
+    // 256-level GPU vertex-alpha J-tonearm tube (eliminates diagonal MSAA stair-stepping).
+    final armCaps = AnalyticalCircleBatch();
+    drawAnalyticalCurve(
+      canvas: canvas,
+      points: armPoints,
+      strokeWidth: tubeW,
+      dpr: safeDpr,
+      aaPixels: 1.15,
+      colorAt: (t) =>
+          Color.lerp(
+              metalMid, metalLight, 0.45 + 0.25 * math.sin(t * math.pi)) ??
+          metalMid,
+      capBatch: armCaps,
     );
-    canvas.drawPath(
-      armPath,
-      Paint()
-        ..isAntiAlias = true
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(1.1, tubeW * 0.30)
-        ..strokeCap = StrokeCap.round
-        ..color = Colors.white.withValues(alpha: 0.72),
+    // Specular metallic ridge along the tube centerline.
+    drawAnalyticalCurve(
+      canvas: canvas,
+      points: armPoints,
+      strokeWidth: math.max(1.0, tubeW * 0.30),
+      dpr: safeDpr,
+      aaPixels: 1.05,
+      colorAt: (_) => Colors.white.withValues(alpha: 0.72),
     );
-
-    // Metallic headshell locking collar nut where tube meets cartridge.
-    canvas.drawCircle(
-      headEnd,
+    // Metallic headshell locking collar nut (SDF circle).
+    armCaps.addDisc(headEnd.dx, headEnd.dy, tubeW * 0.72, metalMid);
+    armCaps.addRing(
+      headEnd.dx,
+      headEnd.dy,
       tubeW * 0.72,
-      Paint()
-        ..isAntiAlias = true
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [metalLight, metalDark],
-        ).createShader(Rect.fromCircle(center: headEnd, radius: tubeW * 0.72)),
+      metalLight.withValues(alpha: 0.70),
+      fine: true,
     );
+    armCaps.draw(canvas);
 
-    // 4. Angled Audiophile Ortofon/SME Cartridge Headshell + Finger Lift + Stylus.
+    // 4. Tangent-Aligned Cartridge Headshell + Finger Lift + Stylus.
     canvas.save();
     canvas.translate(headEnd.dx, headEnd.dy);
-    canvas.rotate(0.28);
+    canvas.rotate(headTangentAngle);
 
     final headW = math.max(7.6, discRadius * 0.112);
     final headH = math.max(14.5, discRadius * 0.215);
     final headRRect = RRect.fromRectAndRadius(
       Rect.fromCenter(
-          center: Offset(0, headH * 0.34), width: headW, height: headH),
+          center: Offset(0, headH * 0.36), width: headW, height: headH),
       Radius.circular(headW * 0.22),
     );
 
@@ -1777,7 +1789,7 @@ class _TonearmPainter extends CustomPainter {
         ..color = Colors.black.withValues(alpha: 0.34),
     );
 
-    // Anodized matte-obsidian cartridge shell with clean bevel (no broken thin stroke!).
+    // Anodized matte-obsidian cartridge shell with clean bevel.
     final outerBevel = headRRect.inflate(0.8);
     canvas.drawRRect(
       outerBevel,
@@ -1803,31 +1815,45 @@ class _TonearmPainter extends CustomPainter {
         ).createShader(headRRect.outerRect),
     );
 
-    // Two microscopic precision silver cartridge mounting screws!
-    final screwPaint = Paint()
-      ..isAntiAlias = true
-      ..color = metalLight.withValues(alpha: 0.85);
-    final screwY = headH * 0.26;
-    canvas.drawCircle(Offset(-headW * 0.22, screwY), headW * 0.085, screwPaint);
-    canvas.drawCircle(Offset(headW * 0.22, screwY), headW * 0.085, screwPaint);
-
-    // Curved metallic finger-lift cueing hook on right side of headshell.
-    final liftPath = Path()
-      ..moveTo(headW * 0.48, headH * 0.16)
-      ..quadraticBezierTo(
-          headW * 0.96, headH * 0.24, headW * 1.12, headH * 0.44);
-    canvas.drawPath(
-      liftPath,
-      Paint()
-        ..isAntiAlias = true
-        ..style = PaintingStyle.stroke
-        ..color = metalLight.withValues(alpha: 0.90)
-        ..strokeWidth = math.max(1.1, tubeW * 0.36)
-        ..strokeCap = StrokeCap.round,
+    // Curved metallic finger-lift cueing hook on outer-right edge of headshell:
+    // sweeps outward and slightly upward (authentic Technics/SME ergonomics),
+    // rendered with 256-level GPU vertex-alpha AA for razor-sharp edges.
+    final liftP0 = Offset(headW * 0.46, headH * 0.22);
+    final liftCtrl = Offset(headW * 1.02, headH * 0.20);
+    final liftP2 = Offset(headW * 1.26, headH * 0.04);
+    final liftPoints = <Offset>[];
+    const liftSteps = 10;
+    for (var i = 0; i <= liftSteps; i++) {
+      final t = i / liftSteps;
+      final inv = 1.0 - t;
+      liftPoints.add(
+        Offset(
+          inv * inv * liftP0.dx + 2 * inv * t * liftCtrl.dx + t * t * liftP2.dx,
+          inv * inv * liftP0.dy + 2 * inv * t * liftCtrl.dy + t * t * liftP2.dy,
+        ),
+      );
+    }
+    final headBatch = AnalyticalCircleBatch();
+    drawAnalyticalCurve(
+      canvas: canvas,
+      points: liftPoints,
+      strokeWidth: math.max(1.25, tubeW * 0.40),
+      dpr: safeDpr,
+      aaPixels: 1.1,
+      colorAt: (t) =>
+          Color.lerp(metalMid, metalLight, 0.55 + 0.45 * t) ?? metalLight,
+      capBatch: headBatch,
     );
 
-    // Precision stylus tip & warm tracking glow when needle touches the vinyl!
-    final tipPos = Offset(0, headH * 0.72);
+    // Two silver cartridge mounting screws (256-level SDF circles).
+    final screwY = headH * 0.28;
+    final screwColor = metalLight.withValues(alpha: 0.90);
+    final screwR = math.max(0.95, headW * 0.09);
+    headBatch.addDisc(-headW * 0.22, screwY, screwR, screwColor);
+    headBatch.addDisc(headW * 0.22, screwY, screwR, screwColor);
+
+    // Precision stylus tip & warm tracking glow when needle touches the vinyl.
+    final tipPos = Offset(0, headH * 0.74);
     if (smoothDrop > 0.10) {
       canvas.drawCircle(
         tipPos,
@@ -1843,18 +1869,18 @@ class _TonearmPainter extends CustomPainter {
           ).createShader(Rect.fromCircle(center: tipPos, radius: headW * 0.56)),
       );
     }
-    canvas.drawCircle(
-      tipPos,
+    headBatch.addDisc(
+      tipPos.dx,
+      tipPos.dy,
       math.max(1.4, headW * 0.15),
-      Paint()
-        ..isAntiAlias = true
-        ..color = Color.lerp(
-              metalLight.withValues(alpha: 0.65),
-              accent,
-              smoothDrop,
-            ) ??
+      Color.lerp(
+            metalLight.withValues(alpha: 0.65),
             accent,
+            smoothDrop,
+          ) ??
+          accent,
     );
+    headBatch.draw(canvas);
 
     canvas.restore(); // End headshell transform.
 
