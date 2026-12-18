@@ -5,6 +5,55 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-18
+
+A ground-up overhaul transforming `wave_player` into a production-ready, reactive, accessible, and extensible Flutter audio waveform package.
+
+### Added
+- **Unified `WaveAudioSource` sealed class:** `.url` (with custom HTTP headers), `.asset` (with `package`), `.file`, `.bytes`, and optional precomputed normalized `waveform` peaks.
+- **Pluggable `WaveAudioEngine` abstraction** with default `JustAudioEngine` (Android/iOS/Web/macOS) and Windows/Linux extensibility + deterministic testability.
+- **Reactive `WaveformPlayerController`** implementing `ChangeNotifier` & `ValueListenable<WavePlayerState>` with `load`, `play`, `pause`, `togglePlayPause`, `stop`, `replay`, `seek`, `seekToPercentage`, `seekBy`, `setSpeed`, `setVolume`, `setLoopMode`, `retry`, `beginScrub`/`updateScrub`/`endScrub`, and buffered position tracking.
+- **`WaveAudioCoordinator`** replacing `AudioManager` with group-based exclusive/concurrent playback and safe `reset()`.
+- **Real Pure-Dart Waveform Pipeline:**
+  - `WavPcmParser`: standards-compliant RIFF/WAVE chunk parser (`8/16/24/32-bit PCM` & `32-bit IEEE Float`, mono/stereo, skips `LIST`/`JUNK`/`bext` chunks) running on a background Isolate via `compute()`.
+  - `WebAudioWaveformExtractor`: real browser `AudioContext.decodeAudioData` extraction for MP3/M4A/OGG/WAV on Flutter Web.
+  - `CompositeWaveformExtractor` + pluggable `WaveformExtractor` interface + explicit `DeterministicWaveformExtractor` fallback (no redundant `AudioPlayer` download).
+  - `WaveformResampler` (`O(N)` peak/RMS downsampling & linear upsampling on resize) + resolution-independent bounded LRU `WaveformCache`.
+- **Idiomatic Flutter Theming:** `WavePlayerTheme` (`ThemeExtension` with `.light()`, `.dark()`, `.fromColorScheme()`) and `WavePlayerThemeScope` (`InheritedWidget`).
+- **Composable UI Widgets & Presets:**
+  - `WaveformSlider` & `WaveformPainter`: **16 studio-grade waveform styles** (`bars`, `mirrored`, `bottomAligned`, `smoothLine`, `needle`, `segmented`, `dotMatrix`, `oscilloscope`, `gradientWave`, `lollipop`, `ribbon`, `peakHold`, `dnaHelix`, `stepped`, `pulseLine`, `constellation`), **256-level analytical GPU anti-aliasing** (batched SDF circle/ring atlas + vertex-alpha curves + physical pixel-grid alignment), custom `activeGradientColors`, 4 thumb shapes (`circle`, `verticalBar`, `roundedBar`, `none`), zero-rebuild 120fps liquid playhead interpolation & infinite continuous breathing motion, buffered progress track, hover preview + floating timestamp tooltip, RTL support, keyboard navigation (`Space`, `ArrowLeft/Right`, `Home/End`), and full `Semantics`.
+  - `WaveVinylDisc` & `WaveformPlayerLayout.vinyl`: 6 collector pressings (`classicBlack`, `amberGold`, `liquidGlass`, `emeraldSmoke`, `rosePearl`, `holographic`), direct-drive torque & coast-down physics, 2-stage articulated S-tonearm cueing, batched SDF strobe dots, and **4 responsive form factors** (`VinylLayoutStyle.turntable`, `square`, `horizontal`, `miniBar`).
+  - `WavePlayButton` & `WaveButtonGlow`: safe partial custom icon overrides, crisp matte-satin analytical edge rendering, buffering/loading spinner, error retry action, and zero-allocation `CustomPainter` repaint lifecycle.
+  - `WaveDurationText`: `elapsed`, `total`, `elapsedAndTotal`, `remaining` modes with automatic `hh:mm:ss` formatting for tracks `>= 1 hour`.
+  - `WaveSpeedButton`: interactive playback speed selector (`1x`, `1.25x`, `1.5x`, `2x`).
+  - `WaveformPlayer`: named constructors (`.url`, `.asset`, `.file`, `.bytes`, `.controller`), 5 layout presets (`compact`, `card`, `chatBubble`, `studio`, `vinyl`), zero-rebuild waveform shimmer loading skeleton, frosted error banner with retry, and custom `builder`.
+- Comprehensive unit and widget test suite covering WAV parsing, resampling, LRU caching, reactive controller state transitions, coordination, theming, gestures, keyboard navigation, and accessibility.
+
+### Fixed
+- **Memory & allocation optimizations:** Eliminated per-build `CurvedAnimation` allocation leak inside `WaveformPlayer`, disposed native `ui.Paragraph` caches in `WaveVinylDisc`, switched `JustAudioEngine` byte range slicing to zero-copy `Uint8List.sublistView`, added in-flight extraction coalescing in `CompositeWaveformExtractor`, and added reusable scratch typed-data buffers for 120fps analytical curves.
+- **Async race conditions:** Eliminated parallel duplicate waveform requests inside `LayoutBuilder`, replaced boolean seek lock with reference-counted `_activeSeekCount`, added `_loadGeneration` guards across async `play()` / `load()` boundaries, and ensured deterministic fallback if a custom extractor throws.
+- **Null-check crash:** Providing only `playIcon` or only `pauseIcon` no longer crashes.
+- **`onCompleted` reliability:** Removed the 100ms early auto-stop workaround so tracks finish naturally and reliably trigger `onCompleted` and release coordinator focus.
+- **Previously ignored props:** `autoPlay`, `backgroundColor`, `borderColor`, and `animationDuration` are now fully wired.
+- **Slider gesture & geometry bugs:** Replaced `onPan*` with `onHorizontalDrag*` (no longer blocks vertical `ListView` scrolling), added `onTapCancel`/`onHorizontalDragCancel` (prevents stuck thumb scale/drag state), aligned pointer math with rendered bar bounds, fixed bar `0` lighting up at `0.0` progress, completed `shouldRepaint` comparisons, and eliminated per-bar shader allocation overhead.
+- **Duration formatting:** Tracks `>= 1 hour` now render `hh:mm:ss` instead of wrapping minutes modulo 60.
+- **Package hygiene:** Removed 4.4MB demo assets from `pubspec.yaml` bundle, deleted extraneous root `ios/` directory, untracked `.fvm/`, added `.pubignore`, and aligned Flutter SDK constraint to `>=3.27.0`.
+
+### Breaking Changes & Migration Guide (`0.0.5` -> `1.0.0`)
+
+| `0.0.5` | `1.0.0` |
+| :--- | :--- |
+| `WaveformPlayer(audioUrl: url)` | `WaveformPlayer.url(url)` |
+| `WaveformPlayer(assetPath: path)` | `WaveformPlayer.asset(path)` |
+| `onPlayPause` | `onPlayingChanged` |
+| `playIconWidget` / `pauseIconWidget` | `playIcon` / `pauseIcon` |
+| `BasicAudioSlider(waveformData: heights)` | `WaveformSlider(samples: normalizedZeroToOne)` |
+| `PlayPauseButton` | `WavePlayButton` |
+| `AudioManager()` | `WaveAudioCoordinator.instance` |
+| `RealWaveformGenerator` | `CompositeWaveformExtractor` / `WavPcmParser` |
+| `WavePlayerColors.setTheme(...)` | `ThemeData(extensions: [WavePlayerTheme.light()])` or `WavePlayerThemeScope` |
+| `WaveformPlayerDelegate` | Removed (controller owns `WaveAudioEngine` directly) |
+
 ## [0.0.5] - 2025-03-13
 
 ### Added
