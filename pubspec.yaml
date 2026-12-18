@@ -12,6 +12,16 @@ topics:
   - player
   - flutter
 
+screenshots:
+  - description: 'Vinyl turntable player deck with waveform scrubber and playback controls.'
+    path: doc/screenshots/vinyl_deck.webp
+  - description: 'Audio player card and dark studio layouts with gradient waveforms.'
+    path: doc/screenshots/players_studio.webp
+  - description: 'Responsive vinyl player form factors: square grid, horizontal banner, and mini bar.'
+    path: doc/screenshots/vinyl_responsive.webp
+  - description: 'Incoming and outgoing voice message chat bubbles.'
+    path: doc/screenshots/voice_messages.webp
+
 environment:
   sdk: ^3.6.0
   flutter: ">=3.27.0"

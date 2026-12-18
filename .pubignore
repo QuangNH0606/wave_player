@@ -36,6 +36,5 @@ pubspec.lock
 
 # Demo media & repo metadata at package root (not needed inside published pub.dev package)
 /assets/
-/doc/
 /.github/
 /ios/
