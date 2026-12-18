@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-18
+
+### Fixed
+- Use absolute `https://raw.githubusercontent.com/...` image URLs in `README.md` so all demo GIFs and screenshots render properly on `pub.dev` (in addition to GitHub).
+- Add `pub points` and `GitHub` badges to `README.md`.
+
 ## [1.0.0] - 2026-12-18
 
 A ground-up overhaul transforming `wave_player` into a production-ready, reactive, accessible, and extensible Flutter audio waveform package.

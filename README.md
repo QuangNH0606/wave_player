@@ -5,7 +5,9 @@
 A Flutter audio player and waveform visualization package with 16 waveform styles, 5 built-in player layouts (including a responsive vinyl turntable), pure-Dart WAV and Web Audio peak extraction, reactive controller state, and Material `ThemeExtension` theming.
 
 [![pub package](https://img.shields.io/pub/v/wave_player.svg)](https://pub.dev/packages/wave_player)
-[![Dart SDK](https://img.shields.io/badge/dart%20sdk-%3E%3D3.6.0%20%3C4.0.0-blue)](https://pub.dev/packages/wave_player)
+[![pub points](https://img.shields.io/pub/points/wave_player)](https://pub.dev/packages/wave_player/score)
+[![GitHub](https://img.shields.io/badge/GitHub-wave__player-181717?logo=github)](https://github.com/QuangNH0606/wave_player)
+[![Dart SDK](https://img.shields.io/badge/dart%20sdk-%3E%3D3.6.0%20%3C4.0.0-blue)](https://dart.dev/)
 [![Flutter](https://img.shields.io/badge/flutter-%3E%3D3.27.0-blue)](https://flutter.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -14,15 +16,15 @@ A Flutter audio player and waveform visualization package with 16 waveform style
 <table>
   <tr>
     <td align="center" width="48%">
-      <img src="assets/demo/demo_vinyl.gif" width="260" alt="Vinyl Turntable Demo" /><br />
+      <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/demo_vinyl.gif" width="260" alt="Vinyl Turntable Demo" /><br />
       <strong>Vinyl Player</strong><br />
       <sub>6 disc styles • 4 responsive layouts • tonearm progress tracking</sub>
     </td>
     <td align="center" width="52%">
-      <img src="assets/demo/waves/ribbon.gif" width="290" alt="WaveformStyle.ribbon" /><br />
-      <img src="assets/demo/waves/dna_helix.gif" width="290" alt="WaveformStyle.dnaHelix" /><br />
-      <img src="assets/demo/waves/peak_hold.gif" width="290" alt="WaveformStyle.peakHold" /><br />
-      <img src="assets/demo/waves/constellation.gif" width="290" alt="WaveformStyle.constellation" /><br />
+      <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/ribbon.gif" width="290" alt="WaveformStyle.ribbon" /><br />
+      <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/dna_helix.gif" width="290" alt="WaveformStyle.dnaHelix" /><br />
+      <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/peak_hold.gif" width="290" alt="WaveformStyle.peakHold" /><br />
+      <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/constellation.gif" width="290" alt="WaveformStyle.constellation" /><br />
       <strong>16 Waveform Styles</strong><br />
       <sub>SDF atlas &amp; vertex-alpha GPU rendering • pixel-aligned on Impeller</sub>
     </td>
@@ -151,22 +153,22 @@ WaveformPlayer.asset(
 
 | Preview | Style & Description | Usage |
 | :---: | :--- | :--- |
-| <img src="assets/demo/waves/ribbon.gif" width="280" alt="WaveformStyle.ribbon" /> | **1. Ribbon**<br />Symmetric mirrored envelope curve with translucent fill and upper/lower outlines. | `WaveformStyle.ribbon`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#818CF8` → `#EC4899` |
-| <img src="assets/demo/waves/dna_helix.gif" width="280" alt="WaveformStyle.dnaHelix" /> | **2. DNA Helix**<br />Two counter-phase sine curves with vertical bridge lines and SDF nodes. | `WaveformStyle.dnaHelix`<br />`thumbShape: ThumbShape.none`<br />`#06B6D4` → `#818CF8` → `#F472B6` |
-| <img src="assets/demo/waves/peak_hold.gif" width="280" alt="WaveformStyle.peakHold" /> | **3. Peak Hold**<br />Equalizer columns with floating peak-hold caps above each bar. | `WaveformStyle.peakHold`<br />`thumbShape: ThumbShape.none`<br />`#10B981` → `#F59E0B` → `#EF4444` |
-| <img src="assets/demo/waves/constellation.gif" width="280" alt="WaveformStyle.constellation" /> | **4. Constellation**<br />Smooth cubic spline connecting amplitude points with concentric SDF dots. | `WaveformStyle.constellation`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#A855F7` → `#F472B6` |
-| <img src="assets/demo/waves/pulse_line.gif" width="280" alt="WaveformStyle.pulseLine" /> | **5. Pulse Line**<br />Bipolar impulse polyline across a center axis with SDF crest markers. | `WaveformStyle.pulseLine`<br />`thumbShape: ThumbShape.none`<br />`#34D399` → `#06B6D4` → `#3B82F6` |
-| <img src="assets/demo/waves/stepped.gif" width="280" alt="WaveformStyle.stepped" /> | **6. Stepped**<br />Orthogonal staircase contour following discrete sample levels. | `WaveformStyle.stepped`<br />`thumbShape: ThumbShape.none`<br />`#FB923C` → `#F43F5E` → `#EC4899` |
-| <img src="assets/demo/waves/gradient_wave.gif" width="280" alt="WaveformStyle.gradientWave" /> | **7. Gradient Wave**<br />Centered narrow rounded bars rendered with a horizontal multi-stop gradient. | `WaveformStyle.gradientWave`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#818CF8` → `#F472B6` → `#FB923C` |
-| <img src="assets/demo/waves/oscilloscope.gif" width="280" alt="WaveformStyle.oscilloscope" /> | **8. Oscilloscope**<br />Multiple overlapping phase-shifted sine curves modulated by amplitude. | `WaveformStyle.oscilloscope`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#818CF8` → `#F472B6` |
-| <img src="assets/demo/waves/smooth_line.gif" width="280" alt="WaveformStyle.smoothLine" /> | **9. Smooth Line**<br />Filled area curve under a smoothed contour line. | `WaveformStyle.smoothLine`<br />`thumbShape: ThumbShape.none`<br />`#FA2D48` → `#F472B6` → `#FB923C` |
-| <img src="assets/demo/waves/mirrored.gif" width="280" alt="WaveformStyle.mirrored" /> | **10. Mirrored**<br />Asymmetric upper bars with a lower-opacity reflection below a horizontal axis. | `WaveformStyle.mirrored`<br />`thumbShape: ThumbShape.none`<br />`#0EA5E9` → `#6366F1` |
-| <img src="assets/demo/waves/needle.gif" width="280" alt="WaveformStyle.needle" /> | **11. Needle**<br />High-density thin vertical lines centered on a 1px horizontal axis. | `WaveformStyle.needle`<br />`thumbShape: ThumbShape.none`<br />`#F43F5E` → `#EC4899` → `#A855F7` |
-| <img src="assets/demo/waves/dot_matrix.gif" width="280" alt="WaveformStyle.dotMatrix" /> | **12. Dot Matrix**<br />Grid of SDF dots scaled by sample amplitude, drawn in a single `drawAtlas` pass. | `WaveformStyle.dotMatrix`<br />`thumbShape: ThumbShape.none`<br />`#6366F1` → `#A855F7` → `#EC4899` |
-| <img src="assets/demo/waves/segmented.gif" width="280" alt="WaveformStyle.segmented" /> | **13. Segmented**<br />Stacked discrete LED-style segments per column. | `WaveformStyle.segmented`<br />`thumbShape: ThumbShape.none`<br />`#FF2D55` → `#FF5E3A` → `#FF9500` |
-| <img src="assets/demo/waves/lollipop.gif" width="280" alt="WaveformStyle.lollipop" /> | **14. Lollipop**<br />Thin vertical stems capped with circular SDF endpoints. | `WaveformStyle.lollipop`<br />`thumbShape: ThumbShape.none`<br />`#06B6D4` → `#14B8A6` → `#3B82F6` |
-| <img src="assets/demo/waves/bars.gif" width="280" alt="WaveformStyle.bars" /> | **15. Bars**<br />Centered rounded vertical bars suited for voice messages and compact players. | `WaveformStyle.bars`<br />`thumbShape: ThumbShape.verticalBar`<br />`#FA2D48` → `#FF6B8B` |
-| <img src="assets/demo/waves/bottom_aligned.gif" width="280" alt="WaveformStyle.bottomAligned" /> | **16. Bottom Aligned**<br />Vertical bars anchored to the bottom baseline. | `WaveformStyle.bottomAligned`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#3B82F6` → `#6366F1` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/ribbon.gif" width="280" alt="WaveformStyle.ribbon" /> | **1. Ribbon**<br />Symmetric mirrored envelope curve with translucent fill and upper/lower outlines. | `WaveformStyle.ribbon`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#818CF8` → `#EC4899` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/dna_helix.gif" width="280" alt="WaveformStyle.dnaHelix" /> | **2. DNA Helix**<br />Two counter-phase sine curves with vertical bridge lines and SDF nodes. | `WaveformStyle.dnaHelix`<br />`thumbShape: ThumbShape.none`<br />`#06B6D4` → `#818CF8` → `#F472B6` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/peak_hold.gif" width="280" alt="WaveformStyle.peakHold" /> | **3. Peak Hold**<br />Equalizer columns with floating peak-hold caps above each bar. | `WaveformStyle.peakHold`<br />`thumbShape: ThumbShape.none`<br />`#10B981` → `#F59E0B` → `#EF4444` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/constellation.gif" width="280" alt="WaveformStyle.constellation" /> | **4. Constellation**<br />Smooth cubic spline connecting amplitude points with concentric SDF dots. | `WaveformStyle.constellation`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#A855F7` → `#F472B6` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/pulse_line.gif" width="280" alt="WaveformStyle.pulseLine" /> | **5. Pulse Line**<br />Bipolar impulse polyline across a center axis with SDF crest markers. | `WaveformStyle.pulseLine`<br />`thumbShape: ThumbShape.none`<br />`#34D399` → `#06B6D4` → `#3B82F6` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/stepped.gif" width="280" alt="WaveformStyle.stepped" /> | **6. Stepped**<br />Orthogonal staircase contour following discrete sample levels. | `WaveformStyle.stepped`<br />`thumbShape: ThumbShape.none`<br />`#FB923C` → `#F43F5E` → `#EC4899` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/gradient_wave.gif" width="280" alt="WaveformStyle.gradientWave" /> | **7. Gradient Wave**<br />Centered narrow rounded bars rendered with a horizontal multi-stop gradient. | `WaveformStyle.gradientWave`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#818CF8` → `#F472B6` → `#FB923C` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/oscilloscope.gif" width="280" alt="WaveformStyle.oscilloscope" /> | **8. Oscilloscope**<br />Multiple overlapping phase-shifted sine curves modulated by amplitude. | `WaveformStyle.oscilloscope`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#818CF8` → `#F472B6` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/smooth_line.gif" width="280" alt="WaveformStyle.smoothLine" /> | **9. Smooth Line**<br />Filled area curve under a smoothed contour line. | `WaveformStyle.smoothLine`<br />`thumbShape: ThumbShape.none`<br />`#FA2D48` → `#F472B6` → `#FB923C` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/mirrored.gif" width="280" alt="WaveformStyle.mirrored" /> | **10. Mirrored**<br />Asymmetric upper bars with a lower-opacity reflection below a horizontal axis. | `WaveformStyle.mirrored`<br />`thumbShape: ThumbShape.none`<br />`#0EA5E9` → `#6366F1` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/needle.gif" width="280" alt="WaveformStyle.needle" /> | **11. Needle**<br />High-density thin vertical lines centered on a 1px horizontal axis. | `WaveformStyle.needle`<br />`thumbShape: ThumbShape.none`<br />`#F43F5E` → `#EC4899` → `#A855F7` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/dot_matrix.gif" width="280" alt="WaveformStyle.dotMatrix" /> | **12. Dot Matrix**<br />Grid of SDF dots scaled by sample amplitude, drawn in a single `drawAtlas` pass. | `WaveformStyle.dotMatrix`<br />`thumbShape: ThumbShape.none`<br />`#6366F1` → `#A855F7` → `#EC4899` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/segmented.gif" width="280" alt="WaveformStyle.segmented" /> | **13. Segmented**<br />Stacked discrete LED-style segments per column. | `WaveformStyle.segmented`<br />`thumbShape: ThumbShape.none`<br />`#FF2D55` → `#FF5E3A` → `#FF9500` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/lollipop.gif" width="280" alt="WaveformStyle.lollipop" /> | **14. Lollipop**<br />Thin vertical stems capped with circular SDF endpoints. | `WaveformStyle.lollipop`<br />`thumbShape: ThumbShape.none`<br />`#06B6D4` → `#14B8A6` → `#3B82F6` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/bars.gif" width="280" alt="WaveformStyle.bars" /> | **15. Bars**<br />Centered rounded vertical bars suited for voice messages and compact players. | `WaveformStyle.bars`<br />`thumbShape: ThumbShape.verticalBar`<br />`#FA2D48` → `#FF6B8B` |
+| <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/waves/bottom_aligned.gif" width="280" alt="WaveformStyle.bottomAligned" /> | **16. Bottom Aligned**<br />Vertical bars anchored to the bottom baseline. | `WaveformStyle.bottomAligned`<br />`thumbShape: ThumbShape.none`<br />`#38BDF8` → `#3B82F6` → `#6366F1` |
 
 ### Standalone `WaveformSlider`
 
@@ -208,11 +210,11 @@ WaveformSlider(
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/demo/vinyl_deck.png" width="320" alt="Vinyl Turntable Deck" /><br />
+      <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/vinyl_deck.png" width="320" alt="Vinyl Turntable Deck" /><br />
       <sub><code>VinylLayoutStyle.turntable</code> — Full deck with tonearm, waveform, and controls</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/demo/vinyl_responsive.png" width="320" alt="Responsive Vinyl Form Factors" /><br />
+      <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/vinyl_responsive.png" width="320" alt="Responsive Vinyl Form Factors" /><br />
       <sub><code>square</code> (2-column grid), <code>horizontal</code> banner, and <code>miniBar</code></sub>
     </td>
   </tr>
@@ -318,11 +320,11 @@ WaveVinylDisc(
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/demo/players_studio.png" width="320" alt="Card and Studio Layouts" /><br />
+      <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/players_studio.png" width="320" alt="Card and Studio Layouts" /><br />
       <sub><code>WaveformPlayerLayout.card</code> and <code>WaveformPlayerLayout.studio</code></sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/demo/voice_messages.png" width="320" alt="Chat Bubble Layout" /><br />
+      <img src="https://raw.githubusercontent.com/QuangNH0606/wave_player/main/assets/demo/voice_messages.png" width="320" alt="Chat Bubble Layout" /><br />
       <sub><code>WaveformPlayerLayout.chatBubble</code> (incoming &amp; outgoing)</sub>
     </td>
   </tr>
