@@ -1815,14 +1815,14 @@ class _TonearmPainter extends CustomPainter {
         ).createShader(headRRect.outerRect),
     );
 
-    // Curved metallic finger-lift cueing hook on outer-right edge of headshell:
-    // sweeps outward and slightly upward (authentic Technics/SME ergonomics),
-    // rendered with 256-level GPU vertex-alpha AA for razor-sharp edges.
-    final liftP0 = Offset(headW * 0.46, headH * 0.22);
-    final liftCtrl = Offset(headW * 1.02, headH * 0.20);
-    final liftP2 = Offset(headW * 1.26, headH * 0.04);
+    // Curved metallic finger-lift cueing hook on outer-right edge of headshell
+    // (classic downward-swept arc with 3D drop shadow, metallic shading,
+    // specular ridge, and 256-level GPU vertex-alpha AA).
+    final liftP0 = Offset(headW * 0.46, headH * 0.16);
+    final liftCtrl = Offset(headW * 0.98, headH * 0.24);
+    final liftP2 = Offset(headW * 1.14, headH * 0.44);
     final liftPoints = <Offset>[];
-    const liftSteps = 10;
+    const liftSteps = 12;
     for (var i = 0; i <= liftSteps; i++) {
       final t = i / liftSteps;
       final inv = 1.0 - t;
@@ -1833,17 +1833,60 @@ class _TonearmPainter extends CustomPainter {
         ),
       );
     }
-    final headBatch = AnalyticalCircleBatch();
+    final liftBaseW = math.max(1.45, tubeW * 0.44);
+
+    // 1) Elevated drop shadow beneath the hook.
+    canvas.save();
+    canvas.translate(1.2 + 0.9 * liftHeight, 1.8 + 1.2 * liftHeight);
     drawAnalyticalCurve(
       canvas: canvas,
       points: liftPoints,
-      strokeWidth: math.max(1.25, tubeW * 0.40),
+      strokeWidth: liftBaseW * 1.08,
+      dpr: safeDpr,
+      aaPixels: 1.8,
+      colorAt: (_) => Colors.black.withValues(alpha: 0.36),
+    );
+    canvas.restore();
+
+    final headBatch = AnalyticalCircleBatch();
+    // 2) Dark metallic underside contour for cylindrical depth.
+    drawAnalyticalCurve(
+      canvas: canvas,
+      points: liftPoints,
+      strokeWidth: liftBaseW,
       dpr: safeDpr,
       aaPixels: 1.1,
       colorAt: (t) =>
-          Color.lerp(metalMid, metalLight, 0.55 + 0.45 * t) ?? metalLight,
+          Color.lerp(metalDark, metalMid, 0.45 + 0.35 * t) ?? metalMid,
       capBatch: headBatch,
     );
+    // 3) Brushed metallic core shifted slightly toward the light source.
+    canvas.save();
+    canvas.translate(-0.22, -0.22);
+    drawAnalyticalCurve(
+      canvas: canvas,
+      points: liftPoints,
+      strokeWidth: liftBaseW * 0.68,
+      dpr: safeDpr,
+      aaPixels: 1.05,
+      colorAt: (t) =>
+          Color.lerp(metalMid, metalLight, 0.55 + 0.45 * t) ?? metalLight,
+    );
+    // 4) Crisp specular highlight ridge along the upper curve.
+    drawAnalyticalCurve(
+      canvas: canvas,
+      points: liftPoints,
+      strokeWidth: math.max(0.55, liftBaseW * 0.28),
+      dpr: safeDpr,
+      aaPixels: 1.0,
+      colorAt: (t) =>
+          Colors.white.withValues(alpha: 0.55 + 0.35 * math.sin(t * math.pi)),
+    );
+    canvas.restore();
+
+    // Mounting lug where hook joins the headshell & polished tip bead (SDF).
+    headBatch.addDisc(liftP0.dx, liftP0.dy, liftBaseW * 0.62, metalMid);
+    headBatch.addDisc(liftP2.dx, liftP2.dy, liftBaseW * 0.56, metalLight);
 
     // Two silver cartridge mounting screws (256-level SDF circles).
     final screwY = headH * 0.28;
