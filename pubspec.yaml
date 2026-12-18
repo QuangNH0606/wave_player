@@ -1,6 +1,6 @@
 name: wave_player
-description: "A Flutter package for audio waveform visualization and playback with customizable UI components."
-version: 0.0.5
+description: "A production-ready Flutter audio waveform player with reactive controller, real WAV/Web Audio extraction, composable widgets, and Material theming."
+version: 1.0.0
 homepage: https://github.com/QuangNH0606/wave_player
 repository: https://github.com/QuangNH0606/wave_player
 issue_tracker: https://github.com/QuangNH0606/wave_player/issues
@@ -12,53 +12,36 @@ topics:
   - player
   - flutter
 
+screenshots:
+  - description: 'Vinyl turntable player deck with waveform scrubber and playback controls.'
+    path: doc/screenshots/vinyl_deck.webp
+  - description: 'Audio player card and dark studio layouts with gradient waveforms.'
+    path: doc/screenshots/players_studio.webp
+  - description: 'Responsive vinyl player form factors: square grid, horizontal banner, and mini bar.'
+    path: doc/screenshots/vinyl_responsive.webp
+  - description: 'Incoming and outgoing voice message chat bubbles.'
+    path: doc/screenshots/voice_messages.webp
+
 environment:
   sdk: ^3.6.0
-  flutter: ">=3.19.0"
+  flutter: ">=3.27.0"
 
 platforms:
   android:
   ios:
   web:
   macos:
+  windows:
+  linux:
 
 dependencies:
   flutter:
     sdk: flutter
-  just_audio: ^0.10.5
   http: ^1.5.0
+  just_audio: ^0.10.5
+  web: ^1.1.0
 
 dev_dependencies:
+  flutter_lints: ^5.0.0
   flutter_test:
     sdk: flutter
-  flutter_lints: ^5.0.0
-
-# For information on the generic Dart part of this file, see the
-# following page: https://dart.dev/tools/pub/pubspec
-
-# The following section is specific to Flutter packages.
-flutter:
-
-  # Assets for documentation
-  assets:
-    - assets/
-
-  # To add custom fonts to your package, add a fonts section here,
-  # in this "flutter" section. Each entry in this list should have a
-  # "family" key with the font family name, and a "fonts" key with a
-  # list giving the asset and other descriptors for the font. For
-  # example:
-  # fonts:
-  #   - family: Schyler
-  #     fonts:
-  #       - asset: fonts/Schyler-Regular.ttf
-  #       - asset: fonts/Schyler-Italic.ttf
-  #         style: italic
-  #   - family: Trajan Pro
-  #     fonts:
-  #       - asset: fonts/TrajanPro.ttf
-  #       - asset: fonts/TrajanPro_Bold.ttf
-  #         weight: 700
-  #
-  # For details regarding fonts in packages, see
-  # https://flutter.dev/to/font-from-package

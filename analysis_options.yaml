@@ -6,10 +6,12 @@ linter:
     avoid_dynamic_calls: true
 
     # Code style
+    directives_ordering: true
     prefer_const_constructors: true
     prefer_const_declarations: true
-    prefer_final_locals: true
+    prefer_final_fields: true
     prefer_final_in_for_each: true
+    prefer_final_locals: true
     sort_child_properties_last: true
     use_super_parameters: true
 

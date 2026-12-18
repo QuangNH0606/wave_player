@@ -1,0 +1,40 @@
+# Note: .pubignore replaces .gitignore for pub publish, so include all build/tooling artifacts.
+
+# Build & tooling caches
+build/
+**/build/
+.dart_tool/
+**/.dart_tool/
+.packages
+.pub/
+.pub-cache/
+coverage/
+*.iml
+.idea/
+.DS_Store
+
+# Lockfiles & local IDE/FVM configs
+pubspec.lock
+**/pubspec.lock
+.fvm/
+.fvmrc
+
+# Native plugin/pod caches in example
+**/Pods/
+**/.symlinks/
+**/DerivedData/
+**/xcuserdata/
+**/Flutter/ephemeral/
+**/Flutter/Generated.xcconfig
+**/Flutter/flutter_export_environment.sh
+**/Flutter/App.framework
+**/Flutter/Flutter.framework
+**/Flutter/Flutter.podspec
+**/Runner/GeneratedPluginRegistrant.*
+**/android/.gradle/
+**/android/local.properties
+
+# Demo media & repo metadata at package root (not needed inside published pub.dev package)
+/assets/
+/.github/
+/ios/
