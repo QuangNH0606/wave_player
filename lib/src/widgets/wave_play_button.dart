@@ -159,7 +159,8 @@ class _WavePlayButtonState extends State<WavePlayButton>
         ? theme.errorColor
         : (widget.backgroundColor ?? theme.playButtonColor);
     final fgColor = widget.iconColor ?? theme.playButtonIconColor;
-    final effectiveOnTap = widget.isLoading
+    // A stalled track (playing + loading) must stay pausable.
+    final effectiveOnTap = widget.isLoading && !widget.isPlaying
         ? null
         : (widget.hasError
             ? (widget.onRetry ?? widget.onPressed)

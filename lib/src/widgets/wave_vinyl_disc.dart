@@ -2,6 +2,7 @@
 // ignore_for_file: deprecated_member_use
 
 import 'dart:math' as math;
+import 'dart:ui' show Picture, PictureRecorder;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -173,6 +174,18 @@ class _WaveVinylDiscState extends State<WaveVinylDisc>
     _syncTicker();
   }
 
+  bool _reduceMotion = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reduceMotion) _angularVelocity = 0.0;
+    _syncTicker();
+  }
+
+  bool get _spins => widget.isPlaying && !_reduceMotion;
+
   void _syncLiveState() {
     _live
       ..angle = _angle
@@ -195,11 +208,11 @@ class _WaveVinylDiscState extends State<WaveVinylDisc>
 
   bool get _needsAnimation {
     final targetVel =
-        widget.isPlaying ? _baseAngularVelocity * widget.playbackSpeed : 0.0;
+        _spins ? _baseAngularVelocity * widget.playbackSpeed : 0.0;
     final targetSwing = widget.isPlaying ? 1.0 : 0.0;
     final targetDrop = widget.isPlaying ? 1.0 : 0.0;
     final targetProg = widget.progress.clamp(0.0, 1.0);
-    return widget.isPlaying ||
+    return _spins ||
         (_angularVelocity - targetVel).abs() > 0.006 ||
         (_armSwing - targetSwing).abs() > 0.003 ||
         (_armDrop - targetDrop).abs() > 0.003 ||
@@ -224,7 +237,7 @@ class _WaveVinylDiscState extends State<WaveVinylDisc>
 
     // 1. Direct-drive torque acceleration & heavy-platter coast-down inertia.
     final targetVel =
-        widget.isPlaying ? _baseAngularVelocity * widget.playbackSpeed : 0.0;
+        _spins ? _baseAngularVelocity * widget.playbackSpeed : 0.0;
     final inertiaRate = widget.isPlaying ? 4.4 : 2.6;
     _angularVelocity +=
         (targetVel - _angularVelocity) * (dtSec * inertiaRate).clamp(0.0, 1.0);
@@ -324,74 +337,77 @@ class _WaveVinylDiscState extends State<WaveVinylDisc>
         );
         final labelDiameter = discSize * 0.342;
 
-        Widget content = SizedBox(
-          width: totalWidth,
-          height: totalHeight,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Positioned.fill(
-                child: CustomPaint(
-                  painter: _VinylPlatterPainter(
-                    discCenter: discCenter,
-                    radius: discSize / 2,
-                    live: _live,
-                    style: widget.style,
-                    accent: accent,
-                    dpr: dpr,
-                    isDarkSurface: isDark,
-                    hasCustomArtwork: widget.centerArtwork != null,
-                    labelTitle: widget.labelTitle,
-                    labelSubtitle: widget.labelSubtitle,
-                    repaint: _platterRepaint,
-                  ),
-                ),
-              ),
-              if (widget.centerArtwork != null)
-                Positioned(
-                  left: discCenter.dx - labelDiameter / 2,
-                  top: discCenter.dy - labelDiameter / 2,
-                  width: labelDiameter,
-                  height: labelDiameter,
-                  child: AnimatedBuilder(
-                    animation: _frameTick,
-                    child: ClipOval(child: widget.centerArtwork),
-                    builder: (context, child) => Transform.rotate(
-                      angle: _live.angle,
-                      child: child,
+        // Spinning repaints every frame; keep that out of the parent's layer.
+        Widget content = RepaintBoundary(
+          child: SizedBox(
+            width: totalWidth,
+            height: totalHeight,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _VinylPlatterPainter(
+                      discCenter: discCenter,
+                      radius: discSize / 2,
+                      live: _live,
+                      style: widget.style,
+                      accent: accent,
+                      dpr: dpr,
+                      isDarkSurface: isDark,
+                      hasCustomArtwork: widget.centerArtwork != null,
+                      labelTitle: widget.labelTitle,
+                      labelSubtitle: widget.labelSubtitle,
+                      repaint: _platterRepaint,
                     ),
                   ),
                 ),
-              if (widget.centerArtwork != null)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: CustomPaint(
-                      painter: _SpindleOverlayPainter(
-                        discCenter: discCenter,
-                        radius: discSize / 2,
-                        style: widget.style,
+                if (widget.centerArtwork != null)
+                  Positioned(
+                    left: discCenter.dx - labelDiameter / 2,
+                    top: discCenter.dy - labelDiameter / 2,
+                    width: labelDiameter,
+                    height: labelDiameter,
+                    child: AnimatedBuilder(
+                      animation: _frameTick,
+                      child: ClipOval(child: widget.centerArtwork),
+                      builder: (context, child) => Transform.rotate(
+                        angle: _live.angle,
+                        child: child,
                       ),
                     ),
                   ),
-                ),
-              if (widget.showTonearm)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: CustomPaint(
-                      painter: _TonearmPainter(
-                        discCenter: discCenter,
-                        discRadius: discSize / 2,
-                        live: _live,
-                        style: widget.style,
-                        accent: accent,
-                        isDarkSurface: isDark,
-                        dpr: dpr,
-                        repaint: _platterRepaint,
+                if (widget.centerArtwork != null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(
+                        painter: _SpindleOverlayPainter(
+                          discCenter: discCenter,
+                          radius: discSize / 2,
+                          style: widget.style,
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
+                if (widget.showTonearm)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: CustomPaint(
+                        painter: _TonearmPainter(
+                          discCenter: discCenter,
+                          discRadius: discSize / 2,
+                          live: _live,
+                          style: widget.style,
+                          accent: accent,
+                          isDarkSurface: isDark,
+                          dpr: dpr,
+                          repaint: _platterRepaint,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         );
 
@@ -440,21 +456,33 @@ class _VinylLiveState {
   double armDrop = 0.0;
   double armProgress = 0.0;
 
-  // Persistent GPU caches surviving parent position rebuilds (0 layout/alloc per song!).
-  Shader? cachedGrooveShader;
-  String? cachedGrooveKey;
-  TextPainter? cachedTitleTp;
-  TextPainter? cachedSubtitleTp;
-  String? cachedTitleKey;
-  String? cachedSubtitleKey;
+  // Recorded drawing commands of layers whose pixels do not depend on playback.
+  // Replaying them avoids rebuilding dozens of gradients on every frame.
+  final Map<String, (Object, Picture)> _layers = {};
+
+  /// Draws [layer] from cache, recording it again only when [key] changes.
+  void drawLayer(
+    Canvas canvas,
+    String layer,
+    Object key,
+    void Function(Canvas canvas) record,
+  ) {
+    var entry = _layers[layer];
+    if (entry == null || entry.$1 != key) {
+      entry?.$2.dispose();
+      final recorder = PictureRecorder();
+      record(Canvas(recorder));
+      entry = (key, recorder.endRecording());
+      _layers[layer] = entry;
+    }
+    canvas.drawPicture(entry.$2);
+  }
 
   void dispose() {
-    cachedTitleTp?.dispose();
-    cachedTitleTp = null;
-    cachedSubtitleTp?.dispose();
-    cachedSubtitleTp = null;
-    cachedGrooveShader = null;
-    cachedGrooveKey = null;
+    for (final (_, picture) in _layers.values) {
+      picture.dispose();
+    }
+    _layers.clear();
   }
 }
 
@@ -494,6 +522,7 @@ class _VinylPlatterPainter extends CustomPainter {
     final safeDpr = dpr > 0 ? dpr : 1.0;
     final hairline = 1.0 / safeDpr;
     final discRect = Rect.fromCircle(center: discCenter, radius: radius);
+    final layerKey = (style, isDarkSurface, discCenter, radius);
 
     // 1. Recessed turntable cavity, machined aluminum platter & rotating strobe dots.
     _drawPlatterWellAndStrobe(canvas, hairline);
@@ -505,11 +534,21 @@ class _VinylPlatterPainter extends CustomPainter {
     canvas.translate(discCenter.dx, discCenter.dy);
     canvas.rotate(angle);
     canvas.translate(-discCenter.dx, -discCenter.dy);
-    _drawRotatingVinylSubstrate(canvas, discRect);
+    live.drawLayer(
+      canvas,
+      'substrate',
+      layerKey,
+      (c) => _drawRotatingVinylSubstrate(c, discRect),
+    );
     canvas.restore();
 
     // 2b. Analytical GPU RadialGradient micro-grooves & 4 tonal LP track bands.
-    _drawAnalyticalMicroGrooves(canvas, discRect);
+    live.drawLayer(
+      canvas,
+      'grooves',
+      layerKey,
+      (c) => _drawAnalyticalMicroGrooves(c, discRect),
+    );
 
     // 2c. Stationary dual-cone anisotropic studio softbox reflections.
     _drawAnisotropicStudioSheen(canvas, discRect);
@@ -520,7 +559,12 @@ class _VinylPlatterPainter extends CustomPainter {
     }
 
     // 2e. Analytical outer beveled vinyl edge & smooth perimeter AA.
-    _drawOuterBevel(canvas, discRect);
+    live.drawLayer(
+      canvas,
+      'bevel',
+      layerKey,
+      (c) => _drawOuterBevel(c, discRect),
+    );
 
     // 2f. Rotating paper/foil center record label with analytical foil rings.
     if (!hasCustomArtwork) {
@@ -528,16 +572,20 @@ class _VinylPlatterPainter extends CustomPainter {
       canvas.translate(discCenter.dx, discCenter.dy);
       canvas.rotate(angle);
       canvas.translate(-discCenter.dx, -discCenter.dy);
-      _drawCenterLabel(canvas, hairline);
+      live.drawLayer(
+        canvas,
+        'label',
+        (layerKey, labelTitle, labelSubtitle),
+        _drawCenterLabel,
+      );
       canvas.restore();
 
       // Stationary studio overhead sheen & analytical embossed press-ring.
-      _drawStationaryLabelLighting(canvas);
-    }
-
-    // 3. Machined 3D metallic center spindle (stationary specular highlight).
-    if (!hasCustomArtwork) {
-      _drawMachinedSpindle(canvas, discCenter, radius, style);
+      // 3. Machined 3D metallic center spindle (stationary specular highlight).
+      live.drawLayer(canvas, 'spindle', layerKey, (c) {
+        _drawStationaryLabelLighting(c);
+        _drawMachinedSpindle(c, discCenter, radius, style);
+      });
     }
   }
 
@@ -986,82 +1034,76 @@ class _VinylPlatterPainter extends CustomPainter {
   /// [RadialGradient] shader pass -> 256-level per-pixel anti-aliasing with
   /// ZERO polygon tessellation and ZERO 4× MSAA ring stair-stepping!
   void _drawAnalyticalMicroGrooves(Canvas canvas, Rect discRect) {
-    final grooveKey = '$style|$isDarkSurface|$discRect|$radius';
-    if (live.cachedGrooveShader == null || live.cachedGrooveKey != grooveKey) {
-      final isLightDisc = style == VinylDiscStyle.liquidGlass && !isDarkSurface;
-      final hiCol = isLightDisc ? const Color(0xFF475569) : Colors.white;
-      const loCol = Colors.black;
+    final isLightDisc = style == VinylDiscStyle.liquidGlass && !isDarkSurface;
+    final hiCol = isLightDisc ? const Color(0xFF475569) : Colors.white;
+    const loCol = Colors.black;
 
-      final hiMax = switch (style) {
-        VinylDiscStyle.classicBlack => 0.115,
-        VinylDiscStyle.liquidGlass => isLightDisc ? 0.12 : 0.15,
-        VinylDiscStyle.amberGold => 0.14,
-        VinylDiscStyle.emeraldSmoke => 0.14,
-        VinylDiscStyle.rosePearl => 0.15,
-        VinylDiscStyle.holographic => 0.19,
-      };
-      final loMax = switch (style) {
-        VinylDiscStyle.classicBlack => 0.34,
-        VinylDiscStyle.liquidGlass => isLightDisc ? 0.05 : 0.18,
-        VinylDiscStyle.amberGold => 0.25,
-        VinylDiscStyle.emeraldSmoke => 0.26,
-        VinylDiscStyle.rosePearl => 0.20,
-        VinylDiscStyle.holographic => 0.28,
-      };
+    final hiMax = switch (style) {
+      VinylDiscStyle.classicBlack => 0.115,
+      VinylDiscStyle.liquidGlass => isLightDisc ? 0.12 : 0.15,
+      VinylDiscStyle.amberGold => 0.14,
+      VinylDiscStyle.emeraldSmoke => 0.14,
+      VinylDiscStyle.rosePearl => 0.15,
+      VinylDiscStyle.holographic => 0.19,
+    };
+    final loMax = switch (style) {
+      VinylDiscStyle.classicBlack => 0.34,
+      VinylDiscStyle.liquidGlass => isLightDisc ? 0.05 : 0.18,
+      VinylDiscStyle.amberGold => 0.25,
+      VinylDiscStyle.emeraldSmoke => 0.26,
+      VinylDiscStyle.rosePearl => 0.20,
+      VinylDiscStyle.holographic => 0.28,
+    };
 
-      const trackGaps = [0.54, 0.685, 0.825];
-      final stops = <double>[0.0, 0.355];
-      final colors = <Color>[Colors.transparent, Colors.transparent];
+    const trackGaps = [0.54, 0.685, 0.825];
+    final stops = <double>[0.0, 0.355];
+    final colors = <Color>[Colors.transparent, Colors.transparent];
 
-      stops.addAll([0.396, 0.402, 0.408]);
-      colors.addAll([
-        Colors.transparent,
-        hiCol.withValues(alpha: hiMax * 1.15),
-        Colors.transparent,
-      ]);
+    stops.addAll([0.396, 0.402, 0.408]);
+    colors.addAll([
+      Colors.transparent,
+      hiCol.withValues(alpha: hiMax * 1.15),
+      Colors.transparent,
+    ]);
 
-      final ringCount = radius >= 60 ? 52 : 28;
-      const startF = 0.416;
-      const endF = 0.946;
-      for (var i = 0; i < ringCount; i++) {
-        final f = startF + (i / (ringCount - 1)) * (endF - startF);
-        var nearGap = false;
-        for (final g in trackGaps) {
-          if ((f - g).abs() < 0.012) {
-            nearGap = true;
-            break;
-          }
-        }
-        stops.add(f);
-        if (nearGap) {
-          colors.add(hiCol.withValues(alpha: hiMax * 0.90));
-        } else {
-          final bandBoost = (f > 0.55 && f < 0.68) || f > 0.83 ? 0.72 : 1.0;
-          final wave = 0.60 + 0.40 * math.sin(i * 1.7 + 0.4);
-          if (i.isEven) {
-            colors.add(hiCol.withValues(alpha: hiMax * wave * bandBoost));
-          } else {
-            colors.add(loCol.withValues(alpha: loMax * wave * bandBoost));
-          }
+    final ringCount = radius >= 60 ? 52 : 28;
+    const startF = 0.416;
+    const endF = 0.946;
+    for (var i = 0; i < ringCount; i++) {
+      final f = startF + (i / (ringCount - 1)) * (endF - startF);
+      var nearGap = false;
+      for (final g in trackGaps) {
+        if ((f - g).abs() < 0.012) {
+          nearGap = true;
+          break;
         }
       }
-
-      stops.addAll([0.960, 1.0]);
-      colors.addAll([Colors.transparent, Colors.transparent]);
-
-      live.cachedGrooveKey = grooveKey;
-      live.cachedGrooveShader = RadialGradient(
-        stops: stops,
-        colors: colors,
-      ).createShader(discRect);
+      stops.add(f);
+      if (nearGap) {
+        colors.add(hiCol.withValues(alpha: hiMax * 0.90));
+      } else {
+        final bandBoost = (f > 0.55 && f < 0.68) || f > 0.83 ? 0.72 : 1.0;
+        final wave = 0.60 + 0.40 * math.sin(i * 1.7 + 0.4);
+        if (i.isEven) {
+          colors.add(hiCol.withValues(alpha: hiMax * wave * bandBoost));
+        } else {
+          colors.add(loCol.withValues(alpha: loMax * wave * bandBoost));
+        }
+      }
     }
+
+    stops.addAll([0.960, 1.0]);
+    colors.addAll([Colors.transparent, Colors.transparent]);
 
     canvas.drawCircle(
       discCenter,
       radius - 0.5,
       Paint()
         ..isAntiAlias = true
-        ..shader = live.cachedGrooveShader,
+        ..shader = RadialGradient(
+          stops: stops,
+          colors: colors,
+        ).createShader(discRect),
     );
   }
 
@@ -1229,7 +1271,7 @@ class _VinylPlatterPainter extends CustomPainter {
     }
   }
 
-  void _drawCenterLabel(Canvas canvas, double hairline) {
+  void _drawCenterLabel(Canvas canvas) {
     final labelR = radius * 0.342;
     final labelRect = Rect.fromCircle(center: discCenter, radius: labelR);
     final edgePx = (1.1 / math.max(10.0, labelR)).clamp(0.012, 0.045);
@@ -1371,7 +1413,6 @@ class _VinylPlatterPainter extends CustomPainter {
         color: textCol.withValues(alpha: 0.94),
         weight: FontWeight.w700,
         maxWidth: labelR * 1.45,
-        isTitle: true,
       );
       _drawLabelText(
         canvas,
@@ -1381,7 +1422,6 @@ class _VinylPlatterPainter extends CustomPainter {
         color: foil.withValues(alpha: 0.96),
         weight: FontWeight.w600,
         maxWidth: labelR * 1.20,
-        isTitle: false,
       );
     }
   }
@@ -1432,38 +1472,27 @@ class _VinylPlatterPainter extends CustomPainter {
     required Color color,
     required FontWeight weight,
     required double maxWidth,
-    required bool isTitle,
   }) {
-    final key = '$text|$fontSize|${color.toARGB32()}|$maxWidth';
-    TextPainter? tp = isTitle ? live.cachedTitleTp : live.cachedSubtitleTp;
-    final prevKey = isTitle ? live.cachedTitleKey : live.cachedSubtitleKey;
-    if (tp == null || prevKey != key) {
-      tp = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: TextStyle(
-            fontSize: fontSize,
-            fontWeight: weight,
-            letterSpacing: 0.9,
-            color: color,
-          ),
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontSize: fontSize,
+          fontWeight: weight,
+          letterSpacing: 0.9,
+          color: color,
         ),
-        textAlign: TextAlign.center,
-        textDirection: TextDirection.ltr,
-        maxLines: 1,
-      )..layout(maxWidth: maxWidth);
-      if (isTitle) {
-        live.cachedTitleTp?.dispose();
-        live.cachedTitleTp = tp;
-        live.cachedTitleKey = key;
-      } else {
-        live.cachedSubtitleTp?.dispose();
-        live.cachedSubtitleTp = tp;
-        live.cachedSubtitleKey = key;
-      }
-    }
-    tp.paint(
-        canvas, Offset(center.dx - tp.width / 2, center.dy - tp.height / 2));
+      ),
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout(maxWidth: maxWidth);
+    tp
+      ..paint(
+        canvas,
+        Offset(center.dx - tp.width / 2, center.dy - tp.height / 2),
+      )
+      ..dispose();
   }
 
   @override
@@ -1630,25 +1659,32 @@ class _TonearmPainter extends CustomPainter {
             : const Color(0xFF1E293B);
 
     // 1. Physical Tonearm Armrest Pillar & Cradle Clip mounted on the plinth.
-    _drawArmrestCradle(
+    live.drawLayer(
       canvas,
-      pivot: pivot,
-      restAngle: restAngle,
-      metalLight: metalLight,
-      metalMid: metalMid,
-      metalDark: metalDark,
-      hairline: hairline,
-    );
+      'tonearmBase',
+      (style, isDarkSurface, discCenter, discRadius, hairline),
+      (c) {
+        _drawArmrestCradle(
+          c,
+          pivot: pivot,
+          restAngle: restAngle,
+          metalLight: metalLight,
+          metalMid: metalMid,
+          metalDark: metalDark,
+          hairline: hairline,
+        );
 
-    // 2. Machined 3D Gimbal Base Housing (with anti-skate dial & 4 hex bolts).
-    _drawGimbalBase(
-      canvas,
-      pivot: pivot,
-      baseR: baseR,
-      metalLight: metalLight,
-      metalMid: metalMid,
-      metalDark: metalDark,
-      hairline: hairline,
+        // 2. Machined 3D Gimbal Base Housing (with anti-skate dial & 4 hex bolts).
+        _drawGimbalBase(
+          c,
+          pivot: pivot,
+          baseR: baseR,
+          metalLight: metalLight,
+          metalMid: metalMid,
+          metalDark: metalDark,
+          hairline: hairline,
+        );
+      },
     );
 
     // 3. Rotating S-Arm Assembly, Counterweight, Headshell & Stylus.

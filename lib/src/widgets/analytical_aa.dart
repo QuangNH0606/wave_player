@@ -162,9 +162,14 @@ class _AtlasReadyNotifier extends ChangeNotifier {
 /// Batches arbitrarily many analytical SDF circles and rings into a SINGLE
 /// GPU `Canvas.drawAtlas` call with 256-level subpixel anti-aliasing.
 class AnalyticalCircleBatch {
-  final List<RSTransform> _transforms = <RSTransform>[];
-  final List<Rect> _rects = <Rect>[];
-  final List<Color> _colors = <Color>[];
+  // Raw engine buffers: RSTransform (scos, ssin, tx, ty), source rect (LTRB) and
+  // ARGB color per sprite. Avoids three heap objects per circle on every frame.
+  Float32List _transforms = Float32List(_initialCapacity * 4);
+  Float32List _rects = Float32List(_initialCapacity * 4);
+  Int32List _colors = Int32List(_initialCapacity);
+  int _count = 0;
+
+  static const int _initialCapacity = 32;
 
   // Fallback list used only on frame 0 before the 48KB atlas finishes decoding.
   final List<(double cx, double cy, double r, Color color, int kind)>
@@ -172,23 +177,8 @@ class AnalyticalCircleBatch {
 
   /// Queues a 256-level analytical solid disc centered at `(cx, cy)`.
   void addDisc(double cx, double cy, double radius, Color color) {
-    if (radius <= 0.05 || color.a <= 0.001) return;
-    final scale = radius / AnalyticalCircleAtlas.canonicalRadius;
-    _transforms.add(
-      RSTransform.fromComponents(
-        rotation: 0.0,
-        scale: scale,
-        anchorX: AnalyticalCircleAtlas._tileCenter,
-        anchorY: AnalyticalCircleAtlas._tileCenter,
-        translateX: cx,
-        translateY: cy,
-      ),
-    );
-    _rects.add(AnalyticalCircleAtlas.solidDiscRect);
-    _colors.add(color);
-    if (AnalyticalCircleAtlas.image == null) {
-      _fallback.add((cx, cy, radius, color, 0));
-    }
+    if (radius <= 0.05) return;
+    _add(cx, cy, radius, color, 0);
   }
 
   /// Queues a 256-level analytical ring centered at `(cx, cy)`.
@@ -199,39 +189,55 @@ class AnalyticalCircleBatch {
     Color color, {
     bool fine = true,
   }) {
-    if (radius <= 0.1 || color.a <= 0.001) return;
-    final scale = radius / AnalyticalCircleAtlas.canonicalRadius;
-    _transforms.add(
-      RSTransform.fromComponents(
-        rotation: 0.0,
-        scale: scale,
-        anchorX: AnalyticalCircleAtlas._tileCenter,
-        anchorY: AnalyticalCircleAtlas._tileCenter,
-        translateX: cx,
-        translateY: cy,
-      ),
-    );
-    _rects.add(
-      fine
-          ? AnalyticalCircleAtlas.fineRingRect
-          : AnalyticalCircleAtlas.mediumRingRect,
-    );
-    _colors.add(color);
+    if (radius <= 0.1) return;
+    _add(cx, cy, radius, color, fine ? 2 : 1);
+  }
+
+  /// Queues atlas tile [kind]: 0 = disc, 1 = medium ring, 2 = fine ring.
+  void _add(double cx, double cy, double radius, Color color, int kind) {
+    if (color.a <= 0.001) return;
     if (AnalyticalCircleAtlas.image == null) {
-      _fallback.add((cx, cy, radius, color, fine ? 2 : 1));
+      _fallback.add((cx, cy, radius, color, kind));
+      return;
     }
+    if (_count == _colors.length) _grow();
+
+    final scale = radius / AnalyticalCircleAtlas.canonicalRadius;
+    final anchor = AnalyticalCircleAtlas._tileCenter * scale;
+    final tile = switch (kind) {
+      0 => AnalyticalCircleAtlas.solidDiscRect,
+      1 => AnalyticalCircleAtlas.mediumRingRect,
+      _ => AnalyticalCircleAtlas.fineRingRect,
+    };
+    final base = _count * 4;
+    _transforms[base] = scale;
+    _transforms[base + 1] = 0.0;
+    _transforms[base + 2] = cx - anchor;
+    _transforms[base + 3] = cy - anchor;
+    _rects[base] = tile.left;
+    _rects[base + 1] = tile.top;
+    _rects[base + 2] = tile.right;
+    _rects[base + 3] = tile.bottom;
+    _colors[_count] = color.toARGB32();
+    _count++;
+  }
+
+  void _grow() {
+    final capacity = _colors.length * 2;
+    _transforms = Float32List(capacity * 4)..setAll(0, _transforms);
+    _rects = Float32List(capacity * 4)..setAll(0, _rects);
+    _colors = Int32List(capacity)..setAll(0, _colors);
   }
 
   /// Flushes all queued circles and rings onto [canvas] in ONE GPU draw call.
   void draw(Canvas canvas) {
-    if (_transforms.isEmpty) return;
     final atlas = AnalyticalCircleAtlas.image;
-    if (atlas != null) {
-      canvas.drawAtlas(
+    if (atlas != null && _count > 0) {
+      canvas.drawRawAtlas(
         atlas,
-        _transforms,
-        _rects,
-        _colors,
+        Float32List.sublistView(_transforms, 0, _count * 4),
+        Float32List.sublistView(_rects, 0, _count * 4),
+        Int32List.sublistView(_colors, 0, _count),
         BlendMode.modulate,
         null,
         Paint()
@@ -452,6 +458,8 @@ void drawAnalyticalCurve({
     indices: indices,
   );
   canvas.drawVertices(vertices, BlendMode.dst, Paint());
+  // The canvas keeps its own reference; free ours now instead of waiting for GC.
+  vertices.dispose();
 
   // Optional crisp analytical rounded end caps.
   if (capBatch != null) {
@@ -579,6 +587,8 @@ void drawAnalyticalPolyline({
         : Uint16List.sublistView(indices, 0, idx),
   );
   canvas.drawVertices(vertices, BlendMode.dst, Paint());
+  // The canvas keeps its own reference; free ours now instead of waiting for GC.
+  vertices.dispose();
 }
 
 /// Evaluates points densely along a Catmull-Rom cubic Bezier spline so

@@ -1,7 +1,7 @@
 // TODO: migrate to material_ui once the minimum Flutter version is >=3.47.
 // ignore_for_file: deprecated_member_use
 
-import 'dart:async' show unawaited;
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -715,6 +715,8 @@ class _WaveformPlayerState extends State<WaveformPlayer>
 
   WavePlayerState? _previousState;
   bool _hasAnimatedWaveform = false;
+  double _volumeBeforeMute = 1.0;
+  bool _isScrubbing = false;
 
   WaveformPlayerController get _effectiveController =>
       widget.controller ?? _internalController!;
@@ -747,9 +749,7 @@ class _WaveformPlayerState extends State<WaveformPlayer>
       );
     } else if (widget.source != null &&
         widget.controller!.state.source != widget.source) {
-      unawaited(
-        widget.controller!.load(widget.source!, autoPlay: widget.autoPlay),
-      );
+      _scheduleLoad(widget.source!);
     }
 
     _previousState = _effectiveController.state;
@@ -761,11 +761,39 @@ class _WaveformPlayerState extends State<WaveformPlayer>
     }
   }
 
+  /// Loads [source] right after the current build.
+  ///
+  /// `load()` notifies listeners synchronously, and a listener outside this
+  /// widget must not call `setState` while the tree is being built.
+  void _scheduleLoad(WaveAudioSource source) {
+    final controller = _effectiveController;
+    scheduleMicrotask(() {
+      if (!mounted ||
+          !identical(controller, _effectiveController) ||
+          widget.source != source) {
+        return;
+      }
+      unawaited(controller.load(source, autoPlay: widget.autoPlay));
+    });
+  }
+
   void _handleControllerChanged() {
     if (!mounted) return;
     final prev = _previousState;
     final next = _effectiveController.state;
     _previousState = next;
+
+    // Position ticks (up to 60 per second) only refresh the parts wrapped in
+    // [_live]; rebuild the whole layout for everything else.
+    if (widget.builder == null &&
+        (prev == null ||
+            prev.copyWith(
+                  position: next.position,
+                  bufferedPosition: next.bufferedPosition,
+                ) !=
+                next)) {
+      setState(() {});
+    }
 
     if (!_hasAnimatedWaveform && next.waveform.isNotEmpty) {
       _hasAnimatedWaveform = true;
@@ -791,9 +819,25 @@ class _WaveformPlayerState extends State<WaveformPlayer>
     }
   }
 
+  /// Ends a scrub whose slider is going away before the finger was lifted, so
+  /// a shared [controller] does not stay frozen at the dragged position.
+  void _finishScrub(WaveformPlayerController controller) {
+    // A custom builder wires its slider to the controller directly.
+    final viaBuilder = widget.builder != null && controller.isScrubbing;
+    if (!_isScrubbing && !viaBuilder) return;
+    _isScrubbing = false;
+    scheduleMicrotask(() => controller.endScrub().ignore());
+  }
+
   @override
   void didUpdateWidget(covariant WaveformPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
+
+    if (widget.controller != oldWidget.controller ||
+        widget.layout != oldWidget.layout) {
+      final previous = oldWidget.controller ?? _internalController;
+      if (previous != null) _finishScrub(previous);
+    }
 
     if (widget.animationDuration != oldWidget.animationDuration) {
       _entranceController.duration = widget.animationDuration;
@@ -814,15 +858,14 @@ class _WaveformPlayerState extends State<WaveformPlayer>
     if (widget.source != null && widget.source != oldWidget.source) {
       _hasAnimatedWaveform = false;
       _entranceController.value = 0.0;
-      unawaited(
-        _effectiveController.load(widget.source!, autoPlay: widget.autoPlay),
-      );
+      _scheduleLoad(widget.source!);
     }
   }
 
   @override
   void dispose() {
     _effectiveController.removeListener(_handleControllerChanged);
+    _finishScrub(_effectiveController);
     _internalController?.dispose();
     _entranceAnimation.dispose();
     _entranceController.dispose();
@@ -833,28 +876,46 @@ class _WaveformPlayerState extends State<WaveformPlayer>
   Widget build(BuildContext context) {
     final controller = _effectiveController;
 
-    return ValueListenableBuilder<WavePlayerState>(
-      valueListenable: controller,
-      builder: (context, state, _) {
-        if (widget.builder != null) {
-          return widget.builder!(context, controller, state);
-        }
+    final customBuilder = widget.builder;
+    if (customBuilder != null) {
+      return ValueListenableBuilder<WavePlayerState>(
+        valueListenable: controller,
+        builder: (context, state, _) =>
+            customBuilder(context, controller, state),
+      );
+    }
 
-        final theme = WavePlayerTheme.of(context);
-        switch (widget.layout) {
-          case WaveformPlayerLayout.compact:
-            return _buildCompactLayout(context, theme, controller, state);
-          case WaveformPlayerLayout.card:
-            return _buildCardLayout(context, theme, controller, state);
-          case WaveformPlayerLayout.chatBubble:
-            return _buildChatBubbleLayout(context, theme, controller, state);
-          case WaveformPlayerLayout.studio:
-            return _buildStudioLayout(context, theme, controller, state);
-          case WaveformPlayerLayout.vinyl:
-            return _buildVinylLayout(context, theme, controller, state);
-        }
-      },
+    final state = controller.state;
+    final theme = WavePlayerTheme.of(context);
+    return switch (widget.layout) {
+      WaveformPlayerLayout.compact =>
+        _buildCompactLayout(context, theme, controller, state),
+      WaveformPlayerLayout.card =>
+        _buildCardLayout(context, theme, controller, state),
+      WaveformPlayerLayout.chatBubble =>
+        _buildChatBubbleLayout(context, theme, controller, state),
+      WaveformPlayerLayout.studio =>
+        _buildStudioLayout(context, theme, controller, state),
+      WaveformPlayerLayout.vinyl =>
+        _buildVinylLayout(context, theme, controller, state),
+    };
+  }
+
+  /// Rebuilds only [builder] on every state change, including position ticks.
+  Widget _live(Widget Function(WavePlayerState state) builder) {
+    return ValueListenableBuilder<WavePlayerState>(
+      valueListenable: _effectiveController,
+      builder: (_, state, __) => builder(state),
     );
+  }
+
+  IconData _skipIcon({required bool forward}) {
+    return switch (widget.skipDuration.inSeconds) {
+      5 => forward ? Icons.forward_5_rounded : Icons.replay_5_rounded,
+      10 => forward ? Icons.forward_10_rounded : Icons.replay_10_rounded,
+      30 => forward ? Icons.forward_30_rounded : Icons.replay_30_rounded,
+      _ => forward ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -905,24 +966,26 @@ class _WaveformPlayerState extends State<WaveformPlayer>
             ),
           Expanded(child: _buildWaveformArea(theme, controller, state)),
           if (widget.showDuration)
-            WaveDurationText(
-              position: state.position,
-              duration: state.duration,
-              mode: widget.durationDisplayMode,
-              style: widget.durationTextStyle ??
-                  TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: theme.secondaryTextColor,
-                  ),
-              isLoading: state.isLoading,
+            _live(
+              (state) => WaveDurationText(
+                position: state.position,
+                duration: state.duration,
+                mode: widget.durationDisplayMode,
+                style: widget.durationTextStyle ??
+                    TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: theme.secondaryTextColor,
+                    ),
+                isLoading: state.isLoading,
+              ),
             ),
           if (widget.showSpeedButton)
             WaveSpeedButton(
               speed: state.speed,
               speeds: widget.speedOptions,
               compact: true,
-              onSpeedChanged: (s) => unawaited(controller.setSpeed(s)),
+              onSpeedChanged: (s) => controller.setSpeed(s).ignore(),
             ),
         ],
       ),
@@ -1088,17 +1151,19 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       if (widget.showDuration)
-                        WaveDurationText(
-                          position: state.position,
-                          duration: state.duration,
-                          mode: widget.durationDisplayMode,
-                          style: widget.durationTextStyle ??
-                              TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: theme.secondaryTextColor,
-                              ),
-                          isLoading: state.isLoading,
+                        _live(
+                          (state) => WaveDurationText(
+                            position: state.position,
+                            duration: state.duration,
+                            mode: widget.durationDisplayMode,
+                            style: widget.durationTextStyle ??
+                                TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: theme.secondaryTextColor,
+                                ),
+                            isLoading: state.isLoading,
+                          ),
                         )
                       else
                         const SizedBox.shrink(),
@@ -1111,7 +1176,7 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                               theme.activeWaveformColor.withValues(alpha: 0.14),
                           foregroundColor: theme.activeWaveformColor,
                           onSpeedChanged: (s) =>
-                              unawaited(controller.setSpeed(s)),
+                              controller.setSpeed(s).ignore(),
                         ),
                     ],
                   ),
@@ -1593,20 +1658,22 @@ class _WaveformPlayerState extends State<WaveformPlayer>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Center(
-                child: WaveVinylDisc(
-                  isPlaying: state.isPlaying,
-                  progress: state.progress,
-                  playbackSpeed: state.speed,
-                  size: autoDisc,
-                  style: widget.vinylStyle,
-                  showTonearm: widget.showTonearm && innerW >= 180,
-                  isDarkBackdrop: isDarkPlinth,
-                  accentColor: accent,
-                  centerArtwork: widget.leading,
-                  labelTitle: widget.title,
-                  labelSubtitle:
-                      '${state.speed == 1.0 ? '33⅓' : '${state.speed}×'} RPM',
-                  onTap: () => unawaited(controller.togglePlayPause()),
+                child: _live(
+                  (state) => WaveVinylDisc(
+                    isPlaying: state.isPlaying,
+                    progress: state.progress,
+                    playbackSpeed: state.speed,
+                    size: autoDisc,
+                    style: widget.vinylStyle,
+                    showTonearm: widget.showTonearm && innerW >= 180,
+                    isDarkBackdrop: isDarkPlinth,
+                    accentColor: accent,
+                    centerArtwork: widget.leading,
+                    labelTitle: widget.title,
+                    labelSubtitle:
+                        '${state.speed == 1.0 ? '33⅓' : '${state.speed}×'} RPM',
+                    onTap: () => unawaited(controller.togglePlayPause()),
+                  ),
                 ),
               ),
               SizedBox(height: isTight ? 10 : 14),
@@ -1656,8 +1723,7 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                             ? Colors.white.withValues(alpha: 0.12)
                             : deckTheme.textColor.withValues(alpha: 0.06),
                         foregroundColor: titleColor,
-                        onSpeedChanged: (s) =>
-                            unawaited(controller.setSpeed(s)),
+                        onSpeedChanged: (s) => controller.setSpeed(s).ignore(),
                       ),
                     ],
                   ],
@@ -1750,26 +1816,28 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                           ? Colors.white.withValues(alpha: 0.12)
                           : deckTheme.textColor.withValues(alpha: 0.06),
                       foregroundColor: titleColor,
-                      onSpeedChanged: (s) => unawaited(controller.setSpeed(s)),
+                      onSpeedChanged: (s) => controller.setSpeed(s).ignore(),
                     ),
                   ),
                 // Hero spinning vinyl auto-filling upper square canvas!
                 Expanded(
                   child: Center(
-                    child: WaveVinylDisc(
-                      isPlaying: state.isPlaying,
-                      progress: state.progress,
-                      playbackSpeed: state.speed,
-                      size: widget.vinylSize,
-                      style: widget.vinylStyle,
-                      showTonearm: showArm,
-                      isDarkBackdrop: isDarkPlinth,
-                      accentColor: accent,
-                      centerArtwork: widget.leading,
-                      labelTitle: widget.title,
-                      labelSubtitle:
-                          '${state.speed == 1.0 ? '33⅓' : '${state.speed}×'} RPM',
-                      onTap: () => unawaited(controller.togglePlayPause()),
+                    child: _live(
+                      (state) => WaveVinylDisc(
+                        isPlaying: state.isPlaying,
+                        progress: state.progress,
+                        playbackSpeed: state.speed,
+                        size: widget.vinylSize,
+                        style: widget.vinylStyle,
+                        showTonearm: showArm,
+                        isDarkBackdrop: isDarkPlinth,
+                        accentColor: accent,
+                        centerArtwork: widget.leading,
+                        labelTitle: widget.title,
+                        labelSubtitle:
+                            '${state.speed == 1.0 ? '33⅓' : '${state.speed}×'} RPM',
+                        onTap: () => unawaited(controller.togglePlayPause()),
+                      ),
                     ),
                   ),
                 ),
@@ -1891,20 +1959,22 @@ class _WaveformPlayerState extends State<WaveformPlayer>
             spacing: isCompact ? 10 : 14,
             children: [
               // Left: Spinning collector vinyl platter (auto-sized proportionally).
-              WaveVinylDisc(
-                isPlaying: state.isPlaying,
-                progress: state.progress,
-                playbackSpeed: state.speed,
-                size: discSize,
-                style: widget.vinylStyle,
-                showTonearm: showArm,
-                isDarkBackdrop: isDarkPlinth,
-                accentColor: accent,
-                centerArtwork: widget.leading,
-                labelTitle: widget.title,
-                labelSubtitle:
-                    '${state.speed == 1.0 ? '33⅓' : '${state.speed}×'} RPM',
-                onTap: () => unawaited(controller.togglePlayPause()),
+              _live(
+                (state) => WaveVinylDisc(
+                  isPlaying: state.isPlaying,
+                  progress: state.progress,
+                  playbackSpeed: state.speed,
+                  size: discSize,
+                  style: widget.vinylStyle,
+                  showTonearm: showArm,
+                  isDarkBackdrop: isDarkPlinth,
+                  accentColor: accent,
+                  centerArtwork: widget.leading,
+                  labelTitle: widget.title,
+                  labelSubtitle:
+                      '${state.speed == 1.0 ? '33⅓' : '${state.speed}×'} RPM',
+                  onTap: () => unawaited(controller.togglePlayPause()),
+                ),
               ),
               // Right: Flexible metadata, live waveform, timestamps & controls.
               Expanded(
@@ -1956,7 +2026,7 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                                 : deckTheme.textColor.withValues(alpha: 0.06),
                             foregroundColor: titleColor,
                             onSpeedChanged: (s) =>
-                                unawaited(controller.setSpeed(s)),
+                                controller.setSpeed(s).ignore(),
                           ),
                         ],
                       ],
@@ -1978,18 +2048,20 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
                               alignment: Alignment.centerLeft,
-                              child: WaveDurationText(
-                                position: state.position,
-                                duration: state.duration,
-                                mode: isCompact
-                                    ? WaveDurationDisplayMode.elapsed
-                                    : WaveDurationDisplayMode.elapsedAndTotal,
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: subtitleColor,
+                              child: _live(
+                                (state) => WaveDurationText(
+                                  position: state.position,
+                                  duration: state.duration,
+                                  mode: isCompact
+                                      ? WaveDurationDisplayMode.elapsed
+                                      : WaveDurationDisplayMode.elapsedAndTotal,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: subtitleColor,
+                                  ),
+                                  isLoading: state.isLoading,
                                 ),
-                                isLoading: state.isLoading,
                               ),
                             ),
                           )
@@ -2003,8 +2075,9 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                                 tooltip:
                                     'Back ${widget.skipDuration.inSeconds}s',
                                 onPressed: state.isReady
-                                    ? () => unawaited(
-                                        controller.seekBy(-widget.skipDuration))
+                                    ? () => controller
+                                        .seekBy(-widget.skipDuration)
+                                        .ignore()
                                     : null,
                                 visualDensity: VisualDensity.compact,
                                 constraints: const BoxConstraints(
@@ -2013,7 +2086,7 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                                 ),
                                 padding: EdgeInsets.zero,
                                 icon: Icon(
-                                  Icons.replay_10_rounded,
+                                  _skipIcon(forward: false),
                                   size: 20,
                                   color: titleColor.withValues(alpha: 0.85),
                                 ),
@@ -2033,8 +2106,9 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                                 tooltip:
                                     'Forward ${widget.skipDuration.inSeconds}s',
                                 onPressed: state.isReady
-                                    ? () => unawaited(
-                                        controller.seekBy(widget.skipDuration))
+                                    ? () => controller
+                                        .seekBy(widget.skipDuration)
+                                        .ignore()
                                     : null,
                                 visualDensity: VisualDensity.compact,
                                 constraints: const BoxConstraints(
@@ -2043,7 +2117,7 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                                 ),
                                 padding: EdgeInsets.zero,
                                 icon: Icon(
-                                  Icons.forward_10_rounded,
+                                  _skipIcon(forward: true),
                                   size: 20,
                                   color: titleColor.withValues(alpha: 0.85),
                                 ),
@@ -2091,19 +2165,21 @@ class _WaveformPlayerState extends State<WaveformPlayer>
             crossAxisAlignment: CrossAxisAlignment.center,
             spacing: isTight ? 8 : 11,
             children: [
-              WaveVinylDisc(
-                isPlaying: state.isPlaying,
-                progress: state.progress,
-                playbackSpeed: state.speed,
-                size: widget.vinylSize != null
-                    ? math.min(widget.vinylSize!, discSize)
-                    : discSize,
-                style: widget.vinylStyle,
-                showTonearm: false,
-                isDarkBackdrop: isDarkPlinth,
-                accentColor: accent,
-                centerArtwork: widget.leading,
-                onTap: () => unawaited(controller.togglePlayPause()),
+              _live(
+                (state) => WaveVinylDisc(
+                  isPlaying: state.isPlaying,
+                  progress: state.progress,
+                  playbackSpeed: state.speed,
+                  size: widget.vinylSize != null
+                      ? math.min(widget.vinylSize!, discSize)
+                      : discSize,
+                  style: widget.vinylStyle,
+                  showTonearm: false,
+                  isDarkBackdrop: isDarkPlinth,
+                  accentColor: accent,
+                  centerArtwork: widget.leading,
+                  onTap: () => unawaited(controller.togglePlayPause()),
+                ),
               ),
               Expanded(
                 child: Column(
@@ -2129,16 +2205,18 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                           ),
                           if (widget.showDuration && maxW >= 245) ...[
                             const SizedBox(width: 6),
-                            WaveDurationText(
-                              position: state.position,
-                              duration: state.duration,
-                              mode: widget.durationDisplayMode,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                color: subtitleColor,
+                            _live(
+                              (state) => WaveDurationText(
+                                position: state.position,
+                                duration: state.duration,
+                                mode: widget.durationDisplayMode,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: subtitleColor,
+                                ),
+                                isLoading: state.isLoading,
                               ),
-                              isLoading: state.isLoading,
                             ),
                           ],
                         ],
@@ -2161,7 +2239,7 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                       ? Colors.white.withValues(alpha: 0.12)
                       : deckTheme.textColor.withValues(alpha: 0.06),
                   foregroundColor: titleColor,
-                  onSpeedChanged: (s) => unawaited(controller.setSpeed(s)),
+                  onSpeedChanged: (s) => controller.setSpeed(s).ignore(),
                 ),
               if (widget.showPlayButton)
                 _buildPlayButton(
@@ -2238,7 +2316,7 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                 ? Colors.white.withValues(alpha: 0.12)
                 : theme.textColor.withValues(alpha: 0.06),
             foregroundColor: isDarkSurface ? Colors.white : theme.textColor,
-            onSpeedChanged: (s) => unawaited(controller.setSpeed(s)),
+            onSpeedChanged: (s) => controller.setSpeed(s).ignore(),
           ),
       ],
     );
@@ -2256,11 +2334,6 @@ class _WaveformPlayerState extends State<WaveformPlayer>
           color: textColor,
         );
 
-    final forceHours = state.duration.inHours > 0;
-    final leftLabel = (state.isLoading && state.duration == Duration.zero)
-        ? '--:--'
-        : WaveDurationText.format(state.position, forceHours: forceHours);
-
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -2268,12 +2341,19 @@ class _WaveformPlayerState extends State<WaveformPlayer>
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(
-              leftLabel,
-              maxLines: 1,
-              softWrap: false,
-              style: style.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
+            child: _live(
+              (state) => Text(
+                (state.isLoading && state.duration == Duration.zero)
+                    ? '--:--'
+                    : WaveDurationText.format(
+                        state.position,
+                        forceHours: state.duration.inHours > 0,
+                      ),
+                maxLines: 1,
+                softWrap: false,
+                style: style.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
           ),
@@ -2283,15 +2363,17 @@ class _WaveformPlayerState extends State<WaveformPlayer>
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerRight,
-            child: WaveDurationText(
-              position: state.position,
-              duration: state.duration,
-              mode: widget.durationDisplayMode ==
-                      WaveDurationDisplayMode.remaining
-                  ? WaveDurationDisplayMode.remaining
-                  : WaveDurationDisplayMode.total,
-              style: style,
-              isLoading: state.isLoading,
+            child: _live(
+              (state) => WaveDurationText(
+                position: state.position,
+                duration: state.duration,
+                mode: widget.durationDisplayMode ==
+                        WaveDurationDisplayMode.remaining
+                    ? WaveDurationDisplayMode.remaining
+                    : WaveDurationDisplayMode.total,
+                style: style,
+                isLoading: state.isLoading,
+              ),
             ),
           ),
         ),
@@ -2348,11 +2430,11 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                     size: 20,
                     color:
                         isLooping ? accent : iconColor.withValues(alpha: 0.56),
-                    onTap: () => unawaited(
-                      controller.setLoopMode(
-                        isLooping ? WaveLoopMode.off : WaveLoopMode.one,
-                      ),
-                    ),
+                    onTap: () => controller
+                        .setLoopMode(
+                          isLooping ? WaveLoopMode.off : WaveLoopMode.one,
+                        )
+                        .ignore(),
                   )
                 : const SizedBox.shrink(),
           ),
@@ -2363,22 +2445,22 @@ class _WaveformPlayerState extends State<WaveformPlayer>
             children: [
               if (showSkips)
                 buildCleanIcon(
-                  icon: Icons.replay_10_rounded,
+                  icon: _skipIcon(forward: false),
                   tooltip: 'Back ${widget.skipDuration.inSeconds}s',
                   size: isTight ? 21 : 24,
                   onTap: state.isReady
-                      ? () => unawaited(controller.seekBy(-widget.skipDuration))
+                      ? () => controller.seekBy(-widget.skipDuration).ignore()
                       : null,
                 ),
               if (widget.showPlayButton)
                 _buildPlayButton(controller, state, sizeOverride: playSize),
               if (showSkips)
                 buildCleanIcon(
-                  icon: Icons.forward_10_rounded,
+                  icon: _skipIcon(forward: true),
                   tooltip: 'Forward ${widget.skipDuration.inSeconds}s',
                   size: isTight ? 21 : 24,
                   onTap: state.isReady
-                      ? () => unawaited(controller.seekBy(widget.skipDuration))
+                      ? () => controller.seekBy(widget.skipDuration).ignore()
                       : null,
                 ),
             ],
@@ -2390,15 +2472,18 @@ class _WaveformPlayerState extends State<WaveformPlayer>
             child: Align(
               alignment: Alignment.centerRight,
               child: showSpeedInTransport
-                  ? WaveSpeedButton(
-                      speed: state.speed,
-                      speeds: widget.speedOptions,
-                      compact: true,
-                      backgroundColor: isDarkSurface
-                          ? Colors.white.withValues(alpha: 0.12)
-                          : null,
-                      foregroundColor: isDarkSurface ? Colors.white : null,
-                      onSpeedChanged: (s) => unawaited(controller.setSpeed(s)),
+                  ? FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: WaveSpeedButton(
+                        speed: state.speed,
+                        speeds: widget.speedOptions,
+                        compact: true,
+                        backgroundColor: isDarkSurface
+                            ? Colors.white.withValues(alpha: 0.12)
+                            : null,
+                        foregroundColor: isDarkSurface ? Colors.white : null,
+                        onSpeedChanged: (s) => controller.setSpeed(s).ignore(),
+                      ),
                     )
                   : buildCleanIcon(
                       icon: isMuted
@@ -2408,8 +2493,12 @@ class _WaveformPlayerState extends State<WaveformPlayer>
                       size: 20,
                       color:
                           isMuted ? accent : iconColor.withValues(alpha: 0.56),
-                      onTap: () =>
-                          unawaited(controller.setVolume(isMuted ? 1.0 : 0.0)),
+                      onTap: () {
+                        if (!isMuted) _volumeBeforeMute = state.volume;
+                        controller
+                            .setVolume(isMuted ? _volumeBeforeMute : 0.0)
+                            .ignore();
+                      },
                     ),
             ),
           ),
@@ -2423,7 +2512,7 @@ class _WaveformPlayerState extends State<WaveformPlayer>
     double? sizeOverride,
   }) {
     return WavePlayButton(
-      isPlaying: state.isPlaying,
+      isPlaying: state.isPlaying || state.isBuffering,
       isLoading: state.isLoading || state.isBuffering,
       hasError: state.hasError,
       onPressed: () => unawaited(controller.togglePlayPause()),
@@ -2474,8 +2563,9 @@ class _WaveformPlayerState extends State<WaveformPlayer>
     }
 
     return AnimatedBuilder(
-      animation: _entranceAnimation,
+      animation: Listenable.merge([_entranceAnimation, controller]),
       builder: (context, _) {
+        final state = controller.state;
         return WaveformSlider(
           value: state.position.inMilliseconds.toDouble(),
           max: state.duration.inMilliseconds.toDouble(),
@@ -2484,12 +2574,19 @@ class _WaveformPlayerState extends State<WaveformPlayer>
           playbackSpeed: state.speed,
           enableLiveBreathing: widget.enableLiveBreathing,
           samples: state.waveform,
-          onChangeStart: controller.beginScrub,
-          onChanged: (ms) =>
-              controller.updateScrub(Duration(milliseconds: ms.round())),
-          onChangeEnd: (ms) => unawaited(
-            controller.endScrub(Duration(milliseconds: ms.round())),
-          ),
+          onChangeStart: () {
+            _isScrubbing = true;
+            controller.beginScrub();
+          },
+          onChanged: (ms) {
+            if (!_isScrubbing) return;
+            controller.updateScrub(Duration(milliseconds: ms.round()));
+          },
+          onChangeEnd: (ms) {
+            if (!_isScrubbing) return;
+            _isScrubbing = false;
+            controller.endScrub(Duration(milliseconds: ms.round())).ignore();
+          },
           onTogglePlayPause: () => unawaited(controller.togglePlayPause()),
           activeColor: widget.activeColor,
           activeGradientColors: widget.activeGradientColors,
@@ -2602,27 +2699,39 @@ class _LiquidGlassArtworkState extends State<_LiquidGlassArtwork>
       vsync: this,
       duration: const Duration(milliseconds: 1250),
     );
-    if (widget.isPlaying) {
-      unawaited(_controller.repeat());
-    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _syncAnimation();
   }
 
   @override
   void didUpdateWidget(covariant _LiquidGlassArtwork oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isPlaying != oldWidget.isPlaying) {
-      if (widget.isPlaying) {
-        unawaited(_controller.repeat());
-      } else {
-        _controller.stop();
-        unawaited(
-          _controller.animateTo(
-            0.0,
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOutCubic,
-          ),
-        );
-      }
+    _syncAnimation();
+  }
+
+  bool _reduceMotion = false;
+  bool _isMoving = false;
+
+  void _syncAnimation() {
+    final shouldMove = widget.isPlaying && !_reduceMotion;
+    if (shouldMove == _isMoving) return;
+    _isMoving = shouldMove;
+    if (shouldMove) {
+      unawaited(_controller.repeat());
+    } else {
+      _controller.stop();
+      unawaited(
+        _controller.animateTo(
+          0.0,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        ),
+      );
     }
   }
 
@@ -2800,7 +2909,16 @@ class _WaveformLoadingSkeletonState extends State<_WaveformLoadingSkeleton>
       vsync: this,
       duration: const Duration(milliseconds: 1600),
     );
-    unawaited(_controller.repeat());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      unawaited(_controller.repeat());
+    }
   }
 
   @override

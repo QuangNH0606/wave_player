@@ -50,7 +50,8 @@ class WaveSpeedButton extends StatelessWidget {
     if (speed == speed.roundToDouble()) {
       return '${speed.toInt()}x';
     }
-    final formatted = speed.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
+    final formatted =
+        speed.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
     return '${formatted}x';
   }
 
