@@ -124,7 +124,7 @@ class WavPcmParser {
     if (totalFrames <= 0) return null;
 
     final bucketCount = math.min(targetSamples, totalFrames);
-    final rawAmplitudes = List<double>.filled(bucketCount, 0.0);
+    final rawAmplitudes = Float64List(bucketCount);
     final framesPerBucket = totalFrames / bucketCount;
 
     for (var bucket = 0; bucket < bucketCount; bucket++) {
@@ -196,9 +196,9 @@ class WavPcmParser {
         var value = bytes[offset] |
             (bytes[offset + 1] << 8) |
             (bytes[offset + 2] << 16);
-        if ((value & 0x800000) != 0) {
-          value |= ~0xFFFFFF;
-        }
+        // Subtract instead of OR-ing the sign bits: bitwise results are
+        // unsigned 32-bit on the Web.
+        if (value >= 0x800000) value -= 0x1000000;
         return value / 8388608.0;
       case 32:
         return data.getInt32(offset, Endian.little) / 2147483648.0;

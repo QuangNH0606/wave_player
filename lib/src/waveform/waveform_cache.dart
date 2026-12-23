@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:typed_data';
 
 /// Bounded Least-Recently-Used (LRU) cache for normalized waveform amplitude
 /// arrays (`0.0..1.0`).
@@ -37,7 +38,8 @@ class WaveformCache {
     while (_entries.length >= maxEntries) {
       _entries.remove(_entries.keys.first);
     }
-    _entries[key] = List<double>.unmodifiable(samples);
+    // Typed data stores raw doubles instead of one heap object per sample.
+    _entries[key] = Float64List.fromList(samples).asUnmodifiableView();
   }
 
   /// Removes a single entry identified by [key].

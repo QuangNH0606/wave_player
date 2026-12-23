@@ -16,3 +16,10 @@ Future<Uint8List?> readLocalFileBytes(
     return null;
   }
 }
+
+/// Identifies the current version of the file at [path] by size and time.
+Future<String?> localFileStamp(String path) async {
+  final stat = await FileStat.stat(path);
+  if (stat.type == FileSystemEntityType.notFound) return null;
+  return '${stat.size}-${stat.modified.microsecondsSinceEpoch}';
+}

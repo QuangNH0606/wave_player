@@ -53,6 +53,14 @@ class WavPcmWaveformExtractor implements WaveformExtractor {
     WaveAudioSource source, {
     int targetSamples = CompositeWaveformExtractor.defaultSampleCount,
   }) async {
+    if (source case FileAudioSource(:final filePath)) {
+      if (!_looksLikeWav(filePath)) return null;
+      // Read inside the isolate, so the file is never copied between heaps.
+      return compute(
+        _parseWavFileTask,
+        (filePath, maxDownloadBytes, targetSamples),
+      );
+    }
     final bytes = await _loadCandidateWavBytes(source);
     if (bytes == null || !WavPcmParser.isWavHeader(bytes)) return null;
     return WavPcmParser.parseInIsolate(bytes, targetSamples: targetSamples);
@@ -77,50 +85,18 @@ class WavPcmWaveformExtractor implements WaveformExtractor {
           return null;
         }
 
-      case FileAudioSource(:final filePath):
-        if (!_looksLikeWav(filePath)) return null;
-        return readLocalFileBytes(filePath, maxBytes: maxDownloadBytes);
+      case FileAudioSource():
+        return null; // Handled in [extract].
 
       case UrlAudioSource(:final url, :final headers):
         if (!_looksLikeWav(url)) return null;
-        return _downloadBytes(url, headers: headers);
-    }
-  }
-
-  Future<Uint8List?> _downloadBytes(
-    String url, {
-    Map<String, String>? headers,
-  }) async {
-    final client = _httpClient ?? http.Client();
-    final ownsClient = _httpClient == null;
-    try {
-      final request = http.Request('GET', Uri.parse(url));
-      if (headers != null) {
-        request.headers.addAll(headers);
-      }
-
-      final streamed = await client.send(request).timeout(httpTimeout);
-      if (streamed.statusCode != 200) return null;
-
-      final contentLength = streamed.contentLength;
-      if (contentLength != null && contentLength > maxDownloadBytes) {
-        return null;
-      }
-
-      final builder = BytesBuilder(copy: false);
-      await for (final chunk in streamed.stream.timeout(httpTimeout)) {
-        builder.add(chunk);
-        if (builder.length > maxDownloadBytes) {
-          return null;
-        }
-      }
-      return builder.takeBytes();
-    } catch (_) {
-      return null;
-    } finally {
-      if (ownsClient) {
-        client.close();
-      }
+        return _downloadBytes(
+          url,
+          headers: headers,
+          client: _httpClient,
+          timeout: httpTimeout,
+          maxBytes: maxDownloadBytes,
+        );
     }
   }
 
@@ -176,25 +152,57 @@ class WebAudioWaveformExtractor implements WaveformExtractor {
           return null;
         }
       case UrlAudioSource(:final url, :final headers):
-        final client = _httpClient ?? http.Client();
-        final ownsClient = _httpClient == null;
-        try {
-          final response = await client
-              .get(Uri.parse(url), headers: headers)
-              .timeout(httpTimeout);
-          if (response.statusCode != 200) return null;
-          if (response.bodyBytes.length > maxDownloadBytes) return null;
-          return response.bodyBytes;
-        } catch (_) {
-          return null;
-        } finally {
-          if (ownsClient) {
-            client.close();
-          }
-        }
+        return _downloadBytes(
+          url,
+          headers: headers,
+          client: _httpClient,
+          timeout: httpTimeout,
+          maxBytes: maxDownloadBytes,
+        );
       case FileAudioSource():
         return null;
     }
+  }
+}
+
+Future<List<double>?> _parseWavFileTask((String, int, int) request) async {
+  final (path, maxBytes, targetSamples) = request;
+  final bytes = await readLocalFileBytes(path, maxBytes: maxBytes);
+  if (bytes == null) return null;
+  return WavPcmParser.parse(bytes, targetSamples: targetSamples);
+}
+
+/// Downloads [url], giving up as soon as it turns out larger than [maxBytes].
+Future<Uint8List?> _downloadBytes(
+  String url, {
+  required Map<String, String>? headers,
+  required http.Client? client,
+  required Duration timeout,
+  required int maxBytes,
+}) async {
+  final effectiveClient = client ?? http.Client();
+  try {
+    final request = http.Request('GET', Uri.parse(url));
+    if (headers != null) request.headers.addAll(headers);
+
+    final response = await effectiveClient.send(request).timeout(timeout);
+    if (response.statusCode != 200 ||
+        (response.contentLength ?? 0) > maxBytes) {
+      // Cancel the body so a shared client can release the connection.
+      unawaited(response.stream.listen(null).cancel());
+      return null;
+    }
+
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in response.stream.timeout(timeout)) {
+      builder.add(chunk);
+      if (builder.length > maxBytes) return null;
+    }
+    return builder.takeBytes();
+  } catch (_) {
+    return null;
+  } finally {
+    if (client == null) effectiveClient.close();
   }
 }
 
@@ -236,6 +244,14 @@ class CompositeWaveformExtractor implements WaveformExtractor {
   final WebAudioWaveformExtractor _webExtractor;
   final Map<String, Future<List<double>>> _inFlight = {};
 
+  /// Sources no decoder could read, with the time decoding may be retried.
+  ///
+  /// Fallback shapes are not cached, so a source that failed once (for example
+  /// while offline) still gets its real waveform later. The delay keeps lists
+  /// from downloading an undecodable file again on every scroll.
+  final Map<String, DateTime> _retryAfter = {};
+  static const Duration _retryDelay = Duration(minutes: 1);
+
   /// Fallback extractor invoked if no real decoder produced samples.
   final WaveformExtractor fallbackExtractor;
 
@@ -254,8 +270,26 @@ class CompositeWaveformExtractor implements WaveformExtractor {
       );
     }
 
-    // 2. Resolution-independent LRU cache lookup.
     final key = source.cacheKey;
+    if (source is FileAudioSource && !cache.containsKey(key)) {
+      // The same path may hold a new recording by now.
+      return localFileStamp(source.filePath).then(
+        (stamp) => _extractCached(
+          source,
+          stamp == null ? key : '$key#$stamp',
+          targetSamples,
+        ),
+      );
+    }
+    return _extractCached(source, key, targetSamples);
+  }
+
+  Future<List<double>> _extractCached(
+    WaveAudioSource source,
+    String key,
+    int targetSamples,
+  ) {
+    // 2. Resolution-independent LRU cache lookup.
     final cached = cache.get(key);
     if (cached != null) {
       return Future<List<double>>.value(cached);
@@ -268,6 +302,7 @@ class CompositeWaveformExtractor implements WaveformExtractor {
     return _inFlight.putIfAbsent(key, () {
       return _runExtractionPipeline(
         source,
+        key: key,
         targetSamples: targetSamples,
       ).whenComplete(() {
         _inFlight.remove(key);
@@ -277,11 +312,17 @@ class CompositeWaveformExtractor implements WaveformExtractor {
 
   Future<List<double>> _runExtractionPipeline(
     WaveAudioSource source, {
+    required String key,
     required int targetSamples,
   }) async {
+    // New headers (such as a refreshed token) deserve a new attempt at once.
+    final attempt = source is UrlAudioSource ? '$key#${source.hashCode}' : key;
+    final retryAt = _retryAfter[attempt];
+    final skipDecoders = retryAt != null && DateTime.now().isBefore(retryAt);
+
     // 3. Optional user-supplied custom extractor.
     List<double>? extracted;
-    if (customExtractor != null) {
+    if (customExtractor != null && !skipDecoders) {
       try {
         extracted = await customExtractor!.extract(
           source,
@@ -293,7 +334,7 @@ class CompositeWaveformExtractor implements WaveformExtractor {
     }
 
     // 4. Built-in real WAV PCM parser (Isolate-backed).
-    if (extracted == null || extracted.isEmpty) {
+    if ((extracted == null || extracted.isEmpty) && !skipDecoders) {
       extracted = await _wavExtractor.extract(
         source,
         targetSamples: targetSamples,
@@ -301,7 +342,7 @@ class CompositeWaveformExtractor implements WaveformExtractor {
     }
 
     // 5. Built-in Web Audio API decoder (Web only).
-    if ((extracted == null || extracted.isEmpty) && kIsWeb) {
+    if ((extracted == null || extracted.isEmpty) && kIsWeb && !skipDecoders) {
       extracted = await _webExtractor.extract(
         source,
         targetSamples: targetSamples,
@@ -309,7 +350,8 @@ class CompositeWaveformExtractor implements WaveformExtractor {
     }
 
     // 6. Deterministic fallback extractor.
-    if (extracted == null || extracted.isEmpty) {
+    final isFallback = extracted == null || extracted.isEmpty;
+    if (isFallback) {
       extracted = await fallbackExtractor.extract(
         source,
         targetSamples: targetSamples,
@@ -325,7 +367,13 @@ class CompositeWaveformExtractor implements WaveformExtractor {
             targetSamples: targetSamples,
           );
 
-    cache.put(source.cacheKey, safeResult);
+    if (!isFallback) {
+      _retryAfter.remove(attempt);
+      cache.put(key, safeResult);
+    } else if (!skipDecoders) {
+      if (_retryAfter.length >= cache.maxEntries) _retryAfter.clear();
+      _retryAfter[attempt] = DateTime.now().add(_retryDelay);
+    }
     return safeResult;
   }
 }

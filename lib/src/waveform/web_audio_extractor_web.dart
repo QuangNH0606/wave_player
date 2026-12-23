@@ -13,12 +13,11 @@ Future<List<double>?> decodeWithWebAudio(
 }) async {
   if (bytes.isEmpty || targetSamples <= 0) return null;
 
-  web.AudioContext? audioContext;
   try {
-    audioContext = web.AudioContext();
-    // Create an owned copy so decodeAudioData can detach the ArrayBuffer safely.
+    // `decodeAudioData` detaches its buffer, so hand it an owned copy.
     final copy = Uint8List.fromList(bytes);
-    final decoded = await audioContext.decodeAudioData(copy.buffer.toJS).toDart;
+    final decoded =
+        await _createDecodeContext().decodeAudioData(copy.buffer.toJS).toDart;
 
     final channelCount = decoded.numberOfChannels;
     final length = decoded.length;
@@ -29,7 +28,7 @@ Future<List<double>?> decodeWithWebAudio(
     ];
 
     final bucketCount = math.min(targetSamples, length);
-    final raw = List<double>.filled(bucketCount, 0.0);
+    final raw = Float64List(bucketCount);
     final framesPerBucket = length / bucketCount;
 
     for (var b = 0; b < bucketCount; b++) {
@@ -63,13 +62,20 @@ Future<List<double>?> decodeWithWebAudio(
     return WaveformResampler.resample(normalized, targetSamples);
   } catch (_) {
     return null;
-  } finally {
-    if (audioContext != null) {
-      try {
-        await audioContext.close().toDart;
-      } catch (_) {
-        // Ignore close errors if browser context already closed.
-      }
-    }
+  }
+}
+
+/// Creates a context that decodes to a low sample rate.
+///
+/// Decoded PCM is 32-bit float per sample, so 8 kHz takes about a sixth of the
+/// memory of 48 kHz while keeping enough detail for amplitude peaks. An offline
+/// context also does not open an audio device or count against browser limits
+/// on live contexts.
+web.BaseAudioContext _createDecodeContext() {
+  try {
+    return web.OfflineAudioContext(1.toJS, 1, 8000);
+  } catch (_) {
+    // Some older browsers only accept common hardware rates.
+    return web.OfflineAudioContext(1.toJS, 1, 44100);
   }
 }
