@@ -372,6 +372,11 @@ class CompositeWaveformExtractor implements WaveformExtractor {
   final CompressedWaveformExtractor _compressedExtractor;
   final Map<String, Future<List<double>>> _inFlight = {};
 
+  /// Long lists would otherwise download and hold every file at once. Audio
+  /// that is already on the device does not wait for slow downloads.
+  final _TaskQueue _downloads = _TaskQueue(3);
+  final _TaskQueue _localReads = _TaskQueue(3);
+
   /// Sources no decoder could read, with the time decoding may be retried.
   ///
   /// Fallback shapes are not cached, so a source that failed once (for example
@@ -461,28 +466,10 @@ class CompositeWaveformExtractor implements WaveformExtractor {
       }
     }
 
-    // 4. Built-in real WAV PCM parser (Isolate-backed).
+    // 4.-6. Built-in decoders.
     if ((extracted == null || extracted.isEmpty) && !skipDecoders) {
-      extracted = await _wavExtractor.extract(
-        source,
-        targetSamples: targetSamples,
-      );
-    }
-
-    // 5. Built-in Web Audio API decoder (Web only).
-    if ((extracted == null || extracted.isEmpty) && kIsWeb && !skipDecoders) {
-      extracted = await _webExtractor.extract(
-        source,
-        targetSamples: targetSamples,
-      );
-    }
-
-    // 6. Built-in MP3 and AAC parser (Isolate-backed).
-    if ((extracted == null || extracted.isEmpty) && !kIsWeb && !skipDecoders) {
-      extracted = await _compressedExtractor.extract(
-        source,
-        targetSamples: targetSamples,
-      );
+      final queue = source is UrlAudioSource ? _downloads : _localReads;
+      extracted = await queue.run(() => _decode(source, targetSamples));
     }
 
     // 7. Deterministic fallback extractor.
@@ -511,5 +498,53 @@ class CompositeWaveformExtractor implements WaveformExtractor {
       _retryAfter[attempt] = DateTime.now().add(_retryDelay);
     }
     return safeResult;
+  }
+
+  Future<List<double>?> _decode(
+    WaveAudioSource source,
+    int targetSamples,
+  ) async {
+    // 4. WAV PCM parser (Isolate-backed).
+    final wav = await _wavExtractor.extract(
+      source,
+      targetSamples: targetSamples,
+    );
+    if (wav != null && wav.isNotEmpty) return wav;
+
+    // 5. Web Audio API decoder on Web, 6. MP3 and AAC parser elsewhere.
+    final WaveformExtractor decoder =
+        kIsWeb ? _webExtractor : _compressedExtractor;
+    return decoder.extract(source, targetSamples: targetSamples);
+  }
+}
+
+/// Runs at most [limit] tasks at a time.
+///
+/// The newest waiting task goes first: in a list that is being scrolled it
+/// belongs to the item on screen.
+class _TaskQueue {
+  _TaskQueue(this.limit);
+
+  final int limit;
+  int _running = 0;
+  final List<Completer<void>> _waiting = [];
+
+  Future<T> run<T>(Future<T> Function() task) async {
+    if (_running >= limit) {
+      final turn = Completer<void>();
+      _waiting.add(turn);
+      await turn.future; // The finished task hands over its place.
+    } else {
+      _running++;
+    }
+    try {
+      return await task();
+    } finally {
+      if (_waiting.isEmpty) {
+        _running--;
+      } else {
+        _waiting.removeLast().complete();
+      }
+    }
   }
 }

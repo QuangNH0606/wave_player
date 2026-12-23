@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -108,5 +109,56 @@ void main() {
     expect(cache.length, 0);
     // Retried later rather than on every widget mount.
     expect(requests, 1);
+  });
+
+  test('a long list decodes a few sources at a time', () async {
+    var running = 0;
+    var most = 0;
+    final started = <String>[];
+    final client = MockClient((request) async {
+      started.add(request.url.path);
+      if (++running > most) most = running;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      running--;
+      if (request.url.path == '/2.wav') throw http.ClientException('offline');
+      return http.Response.bytes(_wav(), 200);
+    });
+    final extractor = CompositeWaveformExtractor(
+      wavExtractor: WavPcmWaveformExtractor(httpClient: client),
+    );
+    final results = await Future.wait([
+      for (var i = 0; i < 12; i++)
+        extractor.extract(
+          WaveAudioSource.url('https://example.com/$i.wav'),
+          targetSamples: 32,
+        ),
+    ]);
+
+    expect(most, 3);
+    // Every source gets its turn, even after a failure.
+    expect(started.toSet(), hasLength(12));
+    for (final (i, samples) in results.indexed) {
+      if (i != 2) _expectLoudThenQuiet(samples);
+    }
+    // The newest waiting request goes first.
+    expect(started[3], '/11.wav');
+  });
+
+  test('local audio does not wait for downloads', () async {
+    final blocked = Completer<http.Response>();
+    final extractor = CompositeWaveformExtractor(
+      wavExtractor: WavPcmWaveformExtractor(
+        httpClient: MockClient((_) => blocked.future),
+      ),
+    );
+    final downloads = [
+      for (var i = 0; i < 5; i++)
+        extractor.extract(WaveAudioSource.url('https://example.com/$i.wav')),
+    ];
+    _expectLoudThenQuiet(
+      await extractor.extract(WaveAudioSource.bytes(_wav()), targetSamples: 32),
+    );
+    blocked.complete(http.Response('', 404));
+    await Future.wait(downloads);
   });
 }
