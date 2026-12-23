@@ -84,7 +84,7 @@ flutter pub get
 - **Android, iOS, macOS, Web:** Playback uses [`just_audio`](https://pub.dev/packages/just_audio) by default.
   - **Android:** Declare `<uses-permission android:name="android.permission.INTERNET"/>` in `AndroidManifest.xml` for remote URLs.
   - **iOS / macOS:** Configure `NSAppTransportSecurity` in `Info.plist` if loading non-HTTPS URLs.
-  - **Web:** Browser-side peak decoding via `AudioContext.decodeAudioData` requires `Access-Control-Allow-Origin` headers on remote audio servers; otherwise extraction falls back to deterministic peaks.
+  - **Web:** Browser-side peak decoding via the Web Audio API requires `Access-Control-Allow-Origin` headers on remote audio servers; otherwise extraction falls back to deterministic peaks.
 - **Windows / Linux:** Provide a custom `WaveAudioEngine` implementation (for example wrapping `just_audio_media_kit` or `audioplayers`) via `WaveformPlayer(engine: ...)` or `WaveformPlayerController(engine: ...)`.
 
 ---
@@ -383,7 +383,7 @@ WaveformPlayer.controller(
       children: [
         WavePlayButton(
           isPlaying: state.isPlaying,
-          isLoading: state.isLoading || state.isBuffering,
+          isLoading: state.isLoading,
           onPressed: ctrl.togglePlayPause,
         ),
         const SizedBox(width: 12),
@@ -526,9 +526,10 @@ WavePlayerThemeScope(
 
 1. **Precomputed peaks (`source.waveform`)** — Used directly without decoding.
 2. **LRU cache & resampler (`WaveformCache`, `WaveformResampler`)** — Reuses cached peaks and resamples in `O(N)` (`peak`, `rms`, or `average`).
-3. **WAV PCM parser (`WavPcmParser`)** — Pure-Dart RIFF/WAVE parser (`8/16/24/32-bit PCM` and `32-bit IEEE Float`) running in an isolate via `compute()`.
-4. **Web Audio API (`WebAudioWaveformExtractor`)** — Decodes MP3/AAC/OGG/WAV via `AudioContext.decodeAudioData` on Flutter Web.
-5. **Custom `WaveformExtractor` → Deterministic fallback (`DeterministicWaveformExtractor`)** — Falls back to repeatable generated amplitudes if no native decoder is provided for compressed formats on mobile/desktop.
+3. **Custom `WaveformExtractor`** — Your own decoder, when provided.
+4. **WAV PCM parser (`WavPcmParser`)** — Pure-Dart RIFF/WAVE parser (`8/16/24/32-bit PCM` and `32-bit IEEE Float`) running in an isolate via `compute()`.
+5. **Web Audio API (`WebAudioWaveformExtractor`)** — Decodes MP3/AAC/OGG/WAV via `decodeAudioData` on Flutter Web.
+6. **Deterministic fallback (`DeterministicWaveformExtractor`)** — Repeatable *generated* amplitudes that do not reflect the audio. On mobile and desktop this is what MP3, M4A/AAC and OGG files get unless you pass precomputed peaks or a custom extractor.
 
 ### Custom `WaveformExtractor`
 
