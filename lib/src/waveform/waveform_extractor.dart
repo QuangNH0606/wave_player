@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../core/wave_audio_source.dart';
+import 'compressed_audio_parser.dart';
 import 'deterministic_extractor.dart';
 import 'file_bytes_reader.dart';
 import 'wav_pcm_parser.dart';
@@ -106,6 +107,102 @@ class WavPcmWaveformExtractor implements WaveformExtractor {
   }
 }
 
+/// Extracts real amplitudes from MP3 and AAC sources (URL, Asset, File, or
+/// Bytes) using [CompressedAudioParser] inside a background isolate.
+///
+/// The format is detected from the content, so names without an extension work
+/// too. WAV data found this way is passed to [WavPcmParser].
+class CompressedWaveformExtractor implements WaveformExtractor {
+  /// Creates a [CompressedWaveformExtractor].
+  ///
+  /// - [httpClient]: Optional reusable [http.Client] for downloads.
+  /// - [httpTimeout]: Maximum duration to wait for remote downloads.
+  /// - [maxDownloadBytes]: Largest remote file to download (default 20 MB). Use
+  ///   `0` to never download audio just for its waveform.
+  /// - [maxFileBytes]: Largest local file, asset or byte source to read
+  ///   (default 100 MB).
+  CompressedWaveformExtractor({
+    http.Client? httpClient,
+    this.httpTimeout = const Duration(seconds: 15),
+    this.maxDownloadBytes = 20 * 1024 * 1024,
+    this.maxFileBytes = 100 * 1024 * 1024,
+  }) : _httpClient = httpClient;
+
+  final http.Client? _httpClient;
+
+  /// Timeout applied when fetching remote files over HTTP.
+  final Duration httpTimeout;
+
+  /// Maximum allowed download size in bytes.
+  final int maxDownloadBytes;
+
+  /// Maximum allowed size of audio that is already on the device, in bytes.
+  final int maxFileBytes;
+
+  @override
+  Future<List<double>?> extract(
+    WaveAudioSource source, {
+    int targetSamples = CompositeWaveformExtractor.defaultSampleCount,
+  }) async {
+    if (source case FileAudioSource(:final filePath)) {
+      if (kIsWeb || _isKnownUnsupported(filePath)) return null;
+      // Read inside the isolate, so the file is never copied between heaps.
+      return compute(
+        _parseCompressedFileTask,
+        (filePath, maxFileBytes, targetSamples),
+      );
+    }
+    final bytes = await _loadBytes(source);
+    if (bytes == null || !_looksSupported(bytes)) return null;
+    return compute(_parseCompressedTask, (bytes, targetSamples));
+  }
+
+  Future<Uint8List?> _loadBytes(WaveAudioSource source) async {
+    switch (source) {
+      case BytesAudioSource(:final bytes):
+        return bytes.length <= maxFileBytes ? bytes : null;
+
+      case AssetAudioSource(:final bundleKey):
+        if (_isKnownUnsupported(bundleKey)) return null;
+        try {
+          final data = await rootBundle.load(bundleKey);
+          if (data.lengthInBytes > maxFileBytes) return null;
+          return data.buffer
+              .asUint8List(data.offsetInBytes, data.lengthInBytes);
+        } catch (_) {
+          return null;
+        }
+
+      case UrlAudioSource(:final url, :final headers):
+        if (maxDownloadBytes <= 0 || _isKnownUnsupported(url)) return null;
+        return _downloadBytes(
+          url,
+          headers: headers,
+          client: _httpClient,
+          timeout: httpTimeout,
+          maxBytes: maxDownloadBytes,
+          accepts: _looksSupported,
+        );
+
+      case FileAudioSource():
+        return null; // Handled in [extract].
+    }
+  }
+
+  static bool _looksSupported(Uint8List bytes) =>
+      CompressedAudioParser.looksSupported(bytes) ||
+      WavPcmParser.isWavHeader(bytes);
+
+  /// Avoids requests for streams and formats that are certain to fail. WAV
+  /// names have already been tried by [WavPcmWaveformExtractor].
+  static bool _isKnownUnsupported(String pathOrUrl) {
+    final clean = pathOrUrl.split('?').first.split('#').first.toLowerCase();
+    return const {
+      'wav', 'wave', 'ogg', 'oga', 'opus', 'flac', 'webm', 'm3u8', 'mpd', //
+    }.contains(clean.split('.').last);
+  }
+}
+
 /// Extracts real waveform amplitudes from compressed audio (MP3, M4A, OGG,
 /// WAV, etc.) on Flutter Web using the browser's Web Audio API.
 ///
@@ -172,13 +269,30 @@ Future<List<double>?> _parseWavFileTask((String, int, int) request) async {
   return WavPcmParser.parse(bytes, targetSamples: targetSamples);
 }
 
-/// Downloads [url], giving up as soon as it turns out larger than [maxBytes].
+List<double>? _parseCompressedTask((Uint8List, int) request) {
+  final (bytes, targetSamples) = request;
+  return WavPcmParser.parse(bytes, targetSamples: targetSamples) ??
+      CompressedAudioParser.parse(bytes, targetSamples: targetSamples);
+}
+
+Future<List<double>?> _parseCompressedFileTask(
+  (String, int, int) request,
+) async {
+  final (path, maxBytes, targetSamples) = request;
+  final bytes = await readLocalFileBytes(path, maxBytes: maxBytes);
+  if (bytes == null) return null;
+  return _parseCompressedTask((bytes, targetSamples));
+}
+
+/// Downloads [url], giving up as soon as it turns out larger than [maxBytes] or
+/// its first bytes are not what [accepts] expects.
 Future<Uint8List?> _downloadBytes(
   String url, {
   required Map<String, String>? headers,
   required http.Client? client,
   required Duration timeout,
   required int maxBytes,
+  bool Function(Uint8List start)? accepts,
 }) async {
   final effectiveClient = client ?? http.Client();
   try {
@@ -194,9 +308,14 @@ Future<Uint8List?> _downloadBytes(
     }
 
     final builder = BytesBuilder(copy: false);
+    var isAccepted = accepts == null;
     await for (final chunk in response.stream.timeout(timeout)) {
       builder.add(chunk);
       if (builder.length > maxBytes) return null;
+      if (!isAccepted && builder.length >= _signatureLength) {
+        if (!accepts!(builder.toBytes())) return null;
+        isAccepted = true;
+      }
     }
     return builder.takeBytes();
   } catch (_) {
@@ -206,6 +325,9 @@ Future<Uint8List?> _downloadBytes(
   }
 }
 
+/// Enough bytes to recognize any supported format.
+const int _signatureLength = 12;
+
 /// Default multi-stage waveform extraction pipeline with bounded LRU caching.
 ///
 /// Extraction priority order:
@@ -214,7 +336,9 @@ Future<Uint8List?> _downloadBytes(
 /// 3. Optional user-provided [customExtractor]
 /// 4. [WavPcmWaveformExtractor] (real RIFF/WAVE PCM parsing in Isolate)
 /// 5. [WebAudioWaveformExtractor] (real MP3/M4A/OGG/WAV decode on Web)
-/// 6. [DeterministicWaveformExtractor] (fast deterministic visual fallback)
+/// 6. [CompressedWaveformExtractor] (real MP3 and AAC/M4A parsing in Isolate,
+///    except on Web)
+/// 7. [DeterministicWaveformExtractor] (fast deterministic visual fallback)
 class CompositeWaveformExtractor implements WaveformExtractor {
   /// Creates a [CompositeWaveformExtractor].
   CompositeWaveformExtractor({
@@ -222,10 +346,13 @@ class CompositeWaveformExtractor implements WaveformExtractor {
     this.customExtractor,
     WavPcmWaveformExtractor? wavExtractor,
     WebAudioWaveformExtractor? webExtractor,
+    CompressedWaveformExtractor? compressedExtractor,
     this.fallbackExtractor = const DeterministicWaveformExtractor(),
   })  : cache = cache ?? WaveformCache(),
         _wavExtractor = wavExtractor ?? WavPcmWaveformExtractor(),
-        _webExtractor = webExtractor ?? WebAudioWaveformExtractor();
+        _webExtractor = webExtractor ?? WebAudioWaveformExtractor(),
+        _compressedExtractor =
+            compressedExtractor ?? CompressedWaveformExtractor();
 
   /// Default number of normalized amplitude samples extracted per track.
   static const int defaultSampleCount = 256;
@@ -242,6 +369,7 @@ class CompositeWaveformExtractor implements WaveformExtractor {
 
   final WavPcmWaveformExtractor _wavExtractor;
   final WebAudioWaveformExtractor _webExtractor;
+  final CompressedWaveformExtractor _compressedExtractor;
   final Map<String, Future<List<double>>> _inFlight = {};
 
   /// Sources no decoder could read, with the time decoding may be retried.
@@ -349,7 +477,15 @@ class CompositeWaveformExtractor implements WaveformExtractor {
       );
     }
 
-    // 6. Deterministic fallback extractor.
+    // 6. Built-in MP3 and AAC parser (Isolate-backed).
+    if ((extracted == null || extracted.isEmpty) && !kIsWeb && !skipDecoders) {
+      extracted = await _compressedExtractor.extract(
+        source,
+        targetSamples: targetSamples,
+      );
+    }
+
+    // 7. Deterministic fallback extractor.
     final isFallback = extracted == null || extracted.isEmpty;
     if (isFallback) {
       extracted = await fallbackExtractor.extract(

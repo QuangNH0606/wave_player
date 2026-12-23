@@ -15,6 +15,7 @@ export 'src/core/waveform_player_controller.dart';
 export 'src/theme/wave_player_theme.dart';
 
 // Waveform extraction, resampling & caching pipeline
+export 'src/waveform/compressed_audio_parser.dart';
 export 'src/waveform/deterministic_extractor.dart';
 export 'src/waveform/wav_pcm_parser.dart';
 export 'src/waveform/waveform_cache.dart';
