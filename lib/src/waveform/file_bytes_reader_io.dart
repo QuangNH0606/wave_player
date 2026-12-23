@@ -11,7 +11,7 @@ Future<Uint8List?> readLocalFileBytes(
     if (!await file.exists()) return null;
     final size = await file.length();
     if (size <= 0 || size > maxBytes) return null;
-    return file.readAsBytes();
+    return await file.readAsBytes();
   } catch (_) {
     return null;
   }

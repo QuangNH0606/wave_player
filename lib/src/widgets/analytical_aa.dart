@@ -1,3 +1,6 @@
+// TODO: migrate to material_ui once the minimum Flutter version is >=3.47.
+// ignore_for_file: deprecated_member_use
+
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
