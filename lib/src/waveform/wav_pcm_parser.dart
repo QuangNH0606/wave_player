@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import 'waveform_resampler.dart';
+import 'waveform_shaping.dart';
 
 /// Standards-compliant RIFF/WAVE PCM & IEEE-Float parser that extracts real
 /// normalized amplitudes (`0.0..1.0`) from WAV byte buffers.
@@ -160,18 +160,11 @@ class WavPcmParser {
       }
 
       if (sampleCount > 0) {
-        final rms = math.sqrt(sumSquares / sampleCount);
-        // Logarithmic perceptual curve (-60dB .. 0dB -> 0.0 .. 1.0)
-        final db = 20.0 * math.log(rms + 0.0001) / math.ln10;
-        rawAmplitudes[bucket] = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
+        rawAmplitudes[bucket] = math.sqrt(sumSquares / sampleCount);
       }
     }
 
-    final smoothed =
-        WaveformResampler.smooth(rawAmplitudes, neighborWeight: 0.12);
-    final normalized = WaveformResampler.normalize(smoothed, floor: 0.06);
-    if (normalized.length == targetSamples) return normalized;
-    return WaveformResampler.resample(normalized, targetSamples);
+    return shapeWaveform(rawAmplitudes, targetSamples);
   }
 
   static double _readNormalizedSample(
