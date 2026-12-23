@@ -7,3 +7,7 @@ import 'file_bytes_reader_stub.dart'
 /// unsupported platforms (such as Web) or if the file exceeds [maxBytes].
 Future<Uint8List?> readLocalFileBytes(String path, {required int maxBytes}) =>
     impl.readLocalFileBytes(path, maxBytes: maxBytes);
+
+/// Returns a value that changes whenever the file at [path] is rewritten, or
+/// `null` if it does not exist or files are unsupported (such as on Web).
+Future<String?> localFileStamp(String path) => impl.localFileStamp(path);

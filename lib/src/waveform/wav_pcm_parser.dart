@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import 'waveform_resampler.dart';
+import 'waveform_shaping.dart';
 
 /// Standards-compliant RIFF/WAVE PCM & IEEE-Float parser that extracts real
 /// normalized amplitudes (`0.0..1.0`) from WAV byte buffers.
@@ -124,7 +124,7 @@ class WavPcmParser {
     if (totalFrames <= 0) return null;
 
     final bucketCount = math.min(targetSamples, totalFrames);
-    final rawAmplitudes = List<double>.filled(bucketCount, 0.0);
+    final rawAmplitudes = Float64List(bucketCount);
     final framesPerBucket = totalFrames / bucketCount;
 
     for (var bucket = 0; bucket < bucketCount; bucket++) {
@@ -160,18 +160,11 @@ class WavPcmParser {
       }
 
       if (sampleCount > 0) {
-        final rms = math.sqrt(sumSquares / sampleCount);
-        // Logarithmic perceptual curve (-60dB .. 0dB -> 0.0 .. 1.0)
-        final db = 20.0 * math.log(rms + 0.0001) / math.ln10;
-        rawAmplitudes[bucket] = ((db + 60.0) / 60.0).clamp(0.0, 1.0);
+        rawAmplitudes[bucket] = math.sqrt(sumSquares / sampleCount);
       }
     }
 
-    final smoothed =
-        WaveformResampler.smooth(rawAmplitudes, neighborWeight: 0.12);
-    final normalized = WaveformResampler.normalize(smoothed, floor: 0.06);
-    if (normalized.length == targetSamples) return normalized;
-    return WaveformResampler.resample(normalized, targetSamples);
+    return shapeWaveform(rawAmplitudes, targetSamples);
   }
 
   static double _readNormalizedSample(
@@ -196,9 +189,9 @@ class WavPcmParser {
         var value = bytes[offset] |
             (bytes[offset + 1] << 8) |
             (bytes[offset + 2] << 16);
-        if ((value & 0x800000) != 0) {
-          value |= ~0xFFFFFF;
-        }
+        // Subtract instead of OR-ing the sign bits: bitwise results are
+        // unsigned 32-bit on the Web.
+        if (value >= 0x800000) value -= 0x1000000;
         return value / 8388608.0;
       case 32:
         return data.getInt32(offset, Endian.little) / 2147483648.0;

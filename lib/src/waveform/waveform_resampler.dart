@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 /// Aggregation strategy used when downsampling waveform data into fewer bars.
 enum WaveformResampleMode {
@@ -61,7 +62,7 @@ class WaveformResampler {
     int targetCount,
     WaveformResampleMode mode,
   ) {
-    final result = List<double>.filled(targetCount, 0.0);
+    final result = Float64List(targetCount);
     final bucketSize = samples.length / targetCount;
 
     for (var i = 0; i < targetCount; i++) {
@@ -101,7 +102,7 @@ class WaveformResampler {
       return List<double>.filled(targetCount, safe);
     }
 
-    final result = List<double>.filled(targetCount, 0.0);
+    final result = Float64List(targetCount);
     final scale = (samples.length - 1) / (targetCount - 1);
 
     for (var i = 0; i < targetCount; i++) {
@@ -126,7 +127,7 @@ class WaveformResampler {
 
     final w = neighborWeight.clamp(0.0, 0.4);
     final centerWeight = 1.0 - (2.0 * w);
-    final out = List<double>.filled(samples.length, 0.0);
+    final out = Float64List(samples.length);
     out[0] = samples[0].clamp(0.0, 1.0);
     out[samples.length - 1] = samples[samples.length - 1].clamp(0.0, 1.0);
 

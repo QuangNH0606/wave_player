@@ -1,3 +1,6 @@
+// TODO: migrate to material_ui once the minimum Flutter version is >=3.47.
+// ignore_for_file: deprecated_member_use
+
 import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
@@ -70,8 +73,23 @@ class _WaveButtonGlowState extends State<WaveButtonGlow>
       vsync: this,
       duration: widget.duration,
     );
-    if (widget.animate) {
+  }
+
+  bool? _reduceMotion;
+
+  bool get _animates => widget.animate && _reduceMotion == false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reduceMotion == reduceMotion) return;
+    final isFirstRun = _reduceMotion == null;
+    _reduceMotion = reduceMotion;
+    if (_animates) {
       _startAnimation();
+    } else if (!isFirstRun) {
+      _stopAnimation();
     }
   }
 
@@ -97,18 +115,18 @@ class _WaveButtonGlowState extends State<WaveButtonGlow>
 
     if (widget.duration != oldWidget.duration) {
       _controller.duration = widget.duration;
-      if (widget.animate && widget.repeat) {
+      if (_animates && widget.repeat) {
         unawaited(_controller.repeat());
       }
     }
 
     if (widget.animate != oldWidget.animate) {
-      if (widget.animate) {
+      if (_animates) {
         _startAnimation();
       } else {
         _stopAnimation();
       }
-    } else if (widget.animate && widget.repeat != oldWidget.repeat) {
+    } else if (_animates && widget.repeat != oldWidget.repeat) {
       _startAnimation();
     }
   }

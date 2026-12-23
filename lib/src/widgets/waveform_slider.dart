@@ -1,3 +1,7 @@
+// TODO: migrate to material_ui once the minimum Flutter version is >=3.47.
+// ignore_for_file: deprecated_member_use
+
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -87,6 +91,9 @@ class WaveformSlider extends StatefulWidget {
 
   /// Called when an interactive seek gesture finishes or is cancelled, passing
   /// the final committed value.
+  ///
+  /// Also called shortly after the slider was removed in the middle of a drag,
+  /// so check `mounted` before calling `setState`.
   final ValueChanged<double>? onChangeEnd;
 
   /// Optional callback invoked when the user presses `Space` while focused.
@@ -184,6 +191,7 @@ class _WaveformSliderState extends State<WaveformSlider>
   late final Listenable _repaintListenable;
 
   bool _isDragging = false;
+  bool _reduceMotion = false;
   double _dragValue = 0.0;
   double? _hoverProgress;
 
@@ -225,6 +233,14 @@ class _WaveformSliderState extends State<WaveformSlider>
     _syncTickerState();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+  }
+
+  bool get _breathes => widget.enableLiveBreathing && !_reduceMotion;
+
   void _syncLiveMotion() {
     _liveMotion
       ..progress = _progress
@@ -264,8 +280,8 @@ class _WaveformSliderState extends State<WaveformSlider>
   }
 
   void _syncTickerState() {
-    final needsMotion = widget.isPlaying ||
-        (_breathIntensity > 0.005 && widget.enableLiveBreathing);
+    final needsMotion =
+        widget.isPlaying || (_breathIntensity > 0.005 && _breathes);
     if (needsMotion && !_motionTicker.isActive) {
       _lastTickElapsed = Duration.zero;
       _anchorValue = widget.value;
@@ -302,8 +318,7 @@ class _WaveformSliderState extends State<WaveformSlider>
     }
 
     // 2. Infinite seamless organic breathing fade-in/out (ZERO modulo wrap!).
-    final targetBreath =
-        (widget.isPlaying && widget.enableLiveBreathing) ? 1.0 : 0.0;
+    final targetBreath = (widget.isPlaying && _breathes) ? 1.0 : 0.0;
     _breathIntensity +=
         (targetBreath - _breathIntensity) * (dtSec * 6.0).clamp(0.0, 1.0);
     if (_breathIntensity > 0.005) {
@@ -323,6 +338,13 @@ class _WaveformSliderState extends State<WaveformSlider>
 
   @override
   void dispose() {
+    final onChangeEnd = widget.onChangeEnd;
+    if (_isDragging && onChangeEnd != null) {
+      // Whoever handled `onChangeStart` is still waiting for the end. Listeners
+      // must not be notified while the tree is being taken down.
+      final committed = _dragValue;
+      scheduleMicrotask(() => onChangeEnd(committed));
+    }
     _clock.stop();
     _motionTicker.dispose();
     _paintTick.dispose();
@@ -597,8 +619,10 @@ class _WaveformSliderState extends State<WaveformSlider>
           const SingleActivator(LogicalKeyboardKey.end):
               const _SeekJumpIntent(1.0),
           if (widget.onTogglePlayPause != null)
-            const SingleActivator(LogicalKeyboardKey.space):
-                const _TogglePlayIntent(),
+            const SingleActivator(
+              LogicalKeyboardKey.space,
+              includeRepeats: false,
+            ): const _TogglePlayIntent(),
         },
         actions: <Type, Action<Intent>>{
           _SeekDeltaIntent: CallbackAction<_SeekDeltaIntent>(
@@ -662,6 +686,9 @@ class _WaveformSliderState extends State<WaveformSlider>
               },
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
+                // Screen readers use the slider's increase/decrease actions; a
+                // tap or scroll action would seek to an arbitrary position.
+                excludeFromSemantics: true,
                 onTapDown: _handleTapDown,
                 onTapCancel: _handleTapCancel,
                 onTapUp: (details) => _handleTapUp(details, size, isRtl, dpr),
@@ -714,7 +741,6 @@ class _WaveformSliderState extends State<WaveformSlider>
                           activeTooltipProgress != null)
                         _buildTooltip(
                           theme: theme,
-                          width: width,
                           dx: geometry.progressToDx(
                             activeTooltipProgress,
                             isRtl: isRtl,
@@ -736,56 +762,55 @@ class _WaveformSliderState extends State<WaveformSlider>
 
   Widget _buildTooltip({
     required WavePlayerTheme theme,
-    required double width,
     required double dx,
     required String label,
   }) {
-    const tooltipWidth = 54.0;
-    final left = (dx - tooltipWidth / 2)
-        .clamp(0.0, math.max(0.0, width - tooltipWidth))
-        .toDouble();
-
     return Positioned(
-      left: left,
-      top: -30,
+      left: 0,
+      right: 0,
+      top: -_tooltipArea - 8,
+      height: _tooltipArea,
       child: IgnorePointer(
-        child: TweenAnimationBuilder<double>(
-          tween: Tween<double>(begin: 0.0, end: 1.0),
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOutCubic,
-          builder: (context, t, child) {
-            return Opacity(
-              opacity: t,
-              child: Transform.scale(
-                scale: 0.88 + 0.12 * t,
-                alignment: Alignment.bottomCenter,
-                child: child,
-              ),
-            );
-          },
-          child: Container(
-            width: tooltipWidth,
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: theme.tooltipBackgroundColor,
-              borderRadius: BorderRadius.circular(10),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.16),
-                  blurRadius: 8,
-                  offset: const Offset(0, 3),
+        child: CustomSingleChildLayout(
+          delegate: _TooltipLayout(dx),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 0.0, end: 1.0),
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOutCubic,
+            builder: (context, t, child) {
+              return Opacity(
+                opacity: t,
+                child: Transform.scale(
+                  scale: 0.88 + 0.12 * t,
+                  alignment: Alignment.bottomCenter,
+                  child: child,
                 ),
-              ],
-            ),
-            child: Text(
-              label,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w700,
-                color: theme.tooltipTextColor,
-                fontFeatures: const [FontFeature.tabularFigures()],
+              );
+            },
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 54),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: theme.tooltipBackgroundColor,
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.16),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Text(
+                label,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: theme.tooltipTextColor,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
           ),
@@ -809,4 +834,29 @@ class _SeekJumpIntent extends Intent {
 
 class _TogglePlayIntent extends Intent {
   const _TogglePlayIntent();
+}
+
+/// Space above the waveform reserved for the tooltip, tall enough for text
+/// enlarged by the system.
+const double _tooltipArea = 48.0;
+
+/// Centers the tooltip on [dx] while keeping it inside the slider's width.
+class _TooltipLayout extends SingleChildLayoutDelegate {
+  const _TooltipLayout(this.dx);
+
+  final double dx;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) => Offset(
+        (dx - childSize.width / 2)
+            .clamp(0.0, math.max(0.0, size.width - childSize.width)),
+        size.height - childSize.height,
+      );
+
+  @override
+  bool shouldRelayout(_TooltipLayout oldDelegate) => oldDelegate.dx != dx;
 }

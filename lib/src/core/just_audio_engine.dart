@@ -1,8 +1,10 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 
+import '../waveform/wav_pcm_parser.dart';
+import 'temp_audio_file.dart';
 import 'wave_audio_engine.dart';
 import 'wave_audio_source.dart';
 
@@ -14,19 +16,32 @@ class JustAudioEngine implements WaveAudioEngine {
   /// Creates a [JustAudioEngine], optionally wrapping an existing
   /// [ja.AudioPlayer].
   JustAudioEngine({ja.AudioPlayer? player})
-      : _player = player ?? ja.AudioPlayer(),
+      : _player = player ??
+            ja.AudioPlayer(useProxyForRequestHeaders: !_avoidLocalProxy),
         _ownsPlayer = player == null {
     _stateSubscription = _player.playerStateStream.listen(_handlePlayerState);
+    _errorSubscription = _player.errorStream.listen((error) {
+      if (!_statusController.isClosed) _statusController.addError(error);
+    });
   }
+
+  /// just_audio serves in-memory audio and custom headers through a plain HTTP
+  /// proxy on 127.0.0.1, which Android blocks unless the app opts in to
+  /// cleartext traffic. ExoPlayer can send headers and read files by itself.
+  static bool get _avoidLocalProxy =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   final ja.AudioPlayer _player;
   final bool _ownsPlayer;
   final StreamController<WavePlaybackStatus> _statusController =
       StreamController<WavePlaybackStatus>.broadcast();
   StreamSubscription<ja.PlayerState>? _stateSubscription;
+  StreamSubscription<ja.PlayerException>? _errorSubscription;
 
   bool _hasStartedPlayback = false;
   bool _isDisposed = false;
+  int _loadCount = 0;
+  String? _tempFilePath;
 
   void _handlePlayerState(ja.PlayerState state) {
     if (_isDisposed) return;
@@ -91,6 +106,30 @@ class JustAudioEngine implements WaveAudioEngine {
   @override
   Future<Duration?> load(WaveAudioSource source) async {
     _hasStartedPlayback = false;
+    final loadId = ++_loadCount;
+
+    String? tempFilePath;
+    if (source case BytesAudioSource(:final bytes) when _avoidLocalProxy) {
+      tempFilePath = await writeTempAudioFile(bytes);
+      if (_isDisposed || loadId != _loadCount) {
+        // A newer load took over while the file was being written.
+        if (tempFilePath != null) await deleteTempAudioFile(tempFilePath);
+        return null;
+      }
+    }
+
+    final previousTempFile = _tempFilePath;
+    _tempFilePath = tempFilePath;
+    try {
+      return await (tempFilePath != null
+          ? _player.setFilePath(tempFilePath)
+          : _setSource(source));
+    } finally {
+      if (previousTempFile != null) await deleteTempAudioFile(previousTempFile);
+    }
+  }
+
+  Future<Duration?> _setSource(WaveAudioSource source) {
     switch (source) {
       case UrlAudioSource(:final url, :final headers):
         return _player.setUrl(url, headers: headers);
@@ -100,7 +139,11 @@ class JustAudioEngine implements WaveAudioEngine {
         return _player.setFilePath(filePath);
       case BytesAudioSource(:final bytes, :final mimeType):
         return _player.setAudioSource(
-          _BytesAudioSource(bytes, contentType: mimeType ?? 'audio/mpeg'),
+          _BytesAudioSource(
+            bytes,
+            contentType: mimeType ??
+                (WavPcmParser.isWavHeader(bytes) ? 'audio/wav' : 'audio/mpeg'),
+          ),
         );
     }
   }
@@ -117,7 +160,13 @@ class JustAudioEngine implements WaveAudioEngine {
   @override
   Future<void> stop() async {
     _hasStartedPlayback = false;
-    await _player.stop();
+    // just_audio remembers its position across `stop()`.
+    await _player.pause();
+    try {
+      await _player.seek(Duration.zero);
+    } finally {
+      await _player.stop();
+    }
   }
 
   @override
@@ -140,10 +189,15 @@ class JustAudioEngine implements WaveAudioEngine {
     _isDisposed = true;
     await _stateSubscription?.cancel();
     _stateSubscription = null;
+    await _errorSubscription?.cancel();
+    _errorSubscription = null;
     await _statusController.close();
     if (_ownsPlayer) {
       await _player.dispose();
     }
+    final tempFile = _tempFilePath;
+    _tempFilePath = null;
+    if (tempFile != null) await deleteTempAudioFile(tempFile);
   }
 }
 

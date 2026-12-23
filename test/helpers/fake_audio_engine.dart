@@ -10,6 +10,7 @@ class FakeAudioEngine implements WaveAudioEngine {
     this.failNextLoad = false,
     this.loadErrorMessage = 'Simulated load failure',
     this.failPlay = false,
+    this.playCompletesOnStop = false,
   });
 
   Duration loadDuration;
@@ -17,6 +18,10 @@ class FakeAudioEngine implements WaveAudioEngine {
   bool failNextLoad;
   String loadErrorMessage;
   bool failPlay;
+
+  /// Mirrors just_audio, whose `play()` completes only once playback stops.
+  bool playCompletesOnStop;
+  Completer<void>? _playing;
 
   final List<WaveAudioSource> loadedSources = [];
   final List<Duration> seekCalls = [];
@@ -113,17 +118,27 @@ class FakeAudioEngine implements WaveAudioEngine {
       throw Exception('Simulated play failure');
     }
     emitStatus(WavePlaybackStatus.playing);
+    if (playCompletesOnStop) {
+      await (_playing ??= Completer<void>()).future;
+    }
+  }
+
+  void _finishPlay() {
+    _playing?.complete();
+    _playing = null;
   }
 
   @override
   Future<void> pause() async {
     pauseCallCount++;
+    _finishPlay();
     emitStatus(WavePlaybackStatus.paused);
   }
 
   @override
   Future<void> stop() async {
     stopCallCount++;
+    _finishPlay();
     _position = Duration.zero;
     emitStatus(WavePlaybackStatus.ready);
   }

@@ -1,3 +1,6 @@
+// TODO: migrate to material_ui once the minimum Flutter version is >=3.47.
+// ignore_for_file: deprecated_member_use
+
 import 'package:flutter/material.dart';
 
 import '../theme/wave_player_theme.dart';
@@ -47,7 +50,8 @@ class WaveSpeedButton extends StatelessWidget {
     if (speed == speed.roundToDouble()) {
       return '${speed.toInt()}x';
     }
-    final formatted = speed.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
+    final formatted =
+        speed.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
     return '${formatted}x';
   }
 

@@ -1,3 +1,6 @@
+// TODO: migrate to material_ui once the minimum Flutter version is >=3.47.
+// ignore_for_file: deprecated_member_use
+
 import 'package:flutter/material.dart';
 
 import '../theme/wave_player_theme.dart';
@@ -156,7 +159,8 @@ class _WavePlayButtonState extends State<WavePlayButton>
         ? theme.errorColor
         : (widget.backgroundColor ?? theme.playButtonColor);
     final fgColor = widget.iconColor ?? theme.playButtonIconColor;
-    final effectiveOnTap = widget.isLoading
+    // A stalled track (playing + loading) must stay pausable.
+    final effectiveOnTap = widget.isLoading && !widget.isPlaying
         ? null
         : (widget.hasError
             ? (widget.onRetry ?? widget.onPressed)

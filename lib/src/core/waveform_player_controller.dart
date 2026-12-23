@@ -22,7 +22,7 @@ import 'wave_player_state.dart';
 ///   initialSource: const WaveAudioSource.url('https://example.com/song.mp3'),
 /// );
 ///
-/// // Later:
+/// // Later (completes once playback is requested, not when the track ends):
 /// await controller.play();
 /// await controller.setSpeed(1.5);
 /// await controller.seekBy(const Duration(seconds: 10));
@@ -35,6 +35,9 @@ class WaveformPlayerController extends ChangeNotifier
   /// When [initialSource] is provided, loading begins immediately.
   /// Provide a custom [engine] (for example on Windows/Linux or in tests),
   /// custom [extractor], or scoped [coordinator] as needed.
+  ///
+  /// Playback that receives no audio for [stallTimeout] is reported as an
+  /// error, so the user can retry. Pass `null` to keep waiting.
   WaveformPlayerController({
     WaveAudioSource? initialSource,
     bool autoPlay = false,
@@ -47,6 +50,7 @@ class WaveformPlayerController extends ChangeNotifier
     double initialVolume = 1.0,
     WaveLoopMode initialLoopMode = WaveLoopMode.off,
     int waveformSampleCount = CompositeWaveformExtractor.defaultSampleCount,
+    this.stallTimeout = const Duration(seconds: 20),
     this.onPlayingChanged,
     this.onPositionChanged,
     this.onCompleted,
@@ -75,6 +79,12 @@ class WaveformPlayerController extends ChangeNotifier
   /// Coordination group used by [WaveAudioCoordinator].
   final String playbackGroup;
 
+  /// How long playback may buffer without receiving any audio before it counts
+  /// as failed, or `null` to wait forever.
+  ///
+  /// Some platforms, such as iOS, never report a connection lost mid-track.
+  final Duration? stallTimeout;
+
   /// Optional callback fired whenever [isPlaying] changes.
   final ValueChanged<bool>? onPlayingChanged;
 
@@ -98,8 +108,41 @@ class WaveformPlayerController extends ChangeNotifier
   bool _isScrubbing = false;
   int _activeSeekCount = 0;
   bool _handlingCompletion = false;
+  bool _isLoadingSource = false;
+
+  // Commands received while a source is loading, applied once it is ready.
+  bool _playAfterLoad = false;
+  Duration? _seekAfterLoad;
+
+  // Set when a new source replaces the one being scrubbed: the rest of that
+  // gesture refers to the old timeline.
+  bool _ignoreScrub = false;
+
+  // Whether `retry()` should resume playback that broke halfway through.
+  bool _failedWhilePlaying = false;
+
   bool _isDisposed = false;
+
+  // Whether the user currently wants audio to play. Kept apart from the status
+  // because `buffering` alone does not say if playback was requested.
+  bool _playRequested = false;
+
+  // Bumped by every play/pause/stop/load so a pending `play()` can tell that a
+  // newer command replaced it while it was waiting.
+  int _playbackCommand = 0;
+
+  // Pause/stop calls the engine has not finished yet. `playing` events that
+  // were queued before them are stale and must not flip the status back.
+  int _pendingHalts = 0;
+
+  // Whether the engine may still consider itself playing. just_audio keeps its
+  // "playing" flag after a track completes or fails, and would start the next
+  // source by itself.
+  bool _engineActive = false;
+
   bool _lastAutoPlay = false;
+
+  Timer? _stallTimer;
 
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<Duration>? _bufferedSub;
@@ -165,14 +208,20 @@ class WaveformPlayerController extends ChangeNotifier
     _positionSub = _engine.positionStream.listen(_onEnginePosition);
     _bufferedSub = _engine.bufferedPositionStream.listen(_onEngineBuffered);
     _durationSub = _engine.durationStream.listen(_onEngineDuration);
-    _statusSub = _engine.statusStream.listen(_onEngineStatus);
+    _statusSub = _engine.statusStream.listen(
+      _onEngineStatus,
+      onError: _onEngineError,
+    );
   }
 
   void _emit(WavePlayerState next) {
     if (_isDisposed || next == _state) return;
     final wasPlaying = _state.isPlaying;
     final previousPos = _state.position;
+    final madeProgress = previousPos != next.position ||
+        _state.bufferedPosition != next.bufferedPosition;
     _state = next;
+    _watchForStall(restart: madeProgress);
     notifyListeners();
 
     if (wasPlaying != next.isPlaying) {
@@ -183,11 +232,32 @@ class WaveformPlayerController extends ChangeNotifier
     }
   }
 
+  void _watchForStall({required bool restart}) {
+    final timeout = stallTimeout;
+    if (timeout == null || !_state.isBuffering || !_playRequested) {
+      _stallTimer?.cancel();
+      _stallTimer = null;
+      return;
+    }
+    if (_stallTimer != null && !restart) return;
+    _stallTimer?.cancel();
+    _stallTimer = Timer(timeout, () {
+      _stallTimer = null;
+      if (!_state.isBuffering || !_playRequested) return;
+      _onEngineError(
+        'Playback stalled: no audio received for ${timeout.inSeconds} seconds',
+      );
+    });
+  }
+
   void _onEnginePosition(Duration position) {
     if (_isDisposed ||
+        _isLoadingSource ||
         _isScrubbing ||
         _activeSeekCount > 0 ||
-        _handlingCompletion) {
+        _handlingCompletion ||
+        // A failing engine may jump to zero; keep the place for `retry()`.
+        _state.hasError) {
       return;
     }
     final clamped = _clampPosition(position);
@@ -204,15 +274,103 @@ class WaveformPlayerController extends ChangeNotifier
     _emit(_state.copyWith(duration: duration));
   }
 
-  void _onEngineStatus(WavePlaybackStatus status) {
-    if (_isDisposed) return;
+  Future<void> _halt(Future<void> Function() command) async {
+    _pendingHalts++;
+    _engineActive = false;
+    try {
+      await command();
+    } catch (_) {
+      // Uninitialized or idle engines may reject pause/stop.
+    } finally {
+      _pendingHalts--;
+    }
+  }
 
-    if (status == WavePlaybackStatus.completed) {
+  void _cancelPlayRequest() {
+    _playRequested = false;
+    _playbackCommand++;
+  }
+
+  /// Playback broke after loading, for example because the network dropped.
+  void _onEngineError(Object error) {
+    // Errors while loading are reported by `load()` itself.
+    if (_isDisposed ||
+        _isLoadingSource ||
+        _state.hasError ||
+        _state.source == null) {
+      return;
+    }
+    _fail(error);
+    unawaited(_halt(_engine.pause));
+  }
+
+  void _fail(Object error) {
+    _failedWhilePlaying = _playRequested;
+    _cancelPlayRequest();
+    _cancelScrub();
+    _coordinator.releaseFocus(this, group: playbackGroup);
+    final message = error.toString();
+    _emit(
+      _state.copyWith(
+        status: WavePlaybackStatus.error,
+        errorMessage: message,
+        isExtractingWaveform: false,
+      ),
+    );
+    onError?.call(message);
+  }
+
+  void _cancelScrub() {
+    if (!_isScrubbing) return;
+    _isScrubbing = false;
+    _ignoreScrub = true;
+  }
+
+  void _onEngineStatus(WavePlaybackStatus engineStatus) {
+    // While a source is loading, `load()` alone drives the status. Events still
+    // queued from the previous track must not leak into the new one.
+    if (_isDisposed || _isLoadingSource) return;
+
+    if (engineStatus == WavePlaybackStatus.completed) {
       unawaited(_handlePlaybackCompleted());
       return;
     }
 
     if (_handlingCompletion) return;
+    // The newest command wins over events that belong to an earlier one.
+    if (_pendingHalts > 0) {
+      final isStale = _playRequested
+          ? engineStatus == WavePlaybackStatus.paused
+          : engineStatus == WavePlaybackStatus.playing ||
+              engineStatus == WavePlaybackStatus.buffering;
+      if (isStale) return;
+    }
+
+    // Engines usually fall back to idle/ready after a failure. Keep the error
+    // visible until the user retries or playback really resumes.
+    if (_state.hasError &&
+        (engineStatus == WavePlaybackStatus.idle ||
+            engineStatus == WavePlaybackStatus.ready ||
+            engineStatus == WavePlaybackStatus.paused)) {
+      return;
+    }
+
+    // An idle engine with a known source is simply stopped and can play again.
+    final status =
+        engineStatus == WavePlaybackStatus.idle && _state.source != null
+            ? WavePlaybackStatus.ready
+            : engineStatus;
+
+    if (status == WavePlaybackStatus.playing) {
+      if (!_playRequested && exclusivePlayback) {
+        // Resumed by the system, for example after a phone call.
+        unawaited(_coordinator.requestFocus(this, group: playbackGroup));
+      }
+      _playRequested = true;
+      _engineActive = true;
+    } else if (status == WavePlaybackStatus.paused) {
+      _playRequested = false;
+    }
 
     if (status != WavePlaybackStatus.playing &&
         status != WavePlaybackStatus.buffering) {
@@ -225,8 +383,12 @@ class WaveformPlayerController extends ChangeNotifier
   Future<void> _handlePlaybackCompleted() async {
     if (_isDisposed || _handlingCompletion) return;
     if (_state.loopMode == WaveLoopMode.one) return;
+    // Engines may report completion again after the post-completion pause.
+    if (_state.isCompleted && !_playRequested) return;
 
     _handlingCompletion = true;
+    _cancelPlayRequest();
+    final command = _playbackCommand;
     try {
       _coordinator.releaseFocus(this, group: playbackGroup);
       _emit(
@@ -236,7 +398,11 @@ class WaveformPlayerController extends ChangeNotifier
         ),
       );
       onCompleted?.call();
-      await _engine.pause();
+      // A completion callback may already have started a replay or loaded the
+      // next track; resetting the engine now would interrupt it.
+      if (_isDisposed || command != _playbackCommand) return;
+      await _halt(_engine.pause);
+      if (_isDisposed || command != _playbackCommand) return;
       await _engine.seek(Duration.zero);
     } catch (_) {
       // Ignore secondary errors during post-completion reset.
@@ -256,8 +422,13 @@ class WaveformPlayerController extends ChangeNotifier
     if (_isDisposed) return;
 
     final generation = ++_loadGeneration;
+    _cancelPlayRequest();
+    _isLoadingSource = true;
     _lastAutoPlay = autoPlay;
-    _isScrubbing = false;
+    _playAfterLoad = autoPlay;
+    _seekAfterLoad = null;
+    _failedWhilePlaying = false;
+    _cancelScrub();
     _handlingCompletion = false;
     _coordinator.releaseFocus(this, group: playbackGroup);
 
@@ -282,6 +453,11 @@ class WaveformPlayerController extends ChangeNotifier
     }
 
     try {
+      if (_engineActive) {
+        await _halt(_engine.pause);
+        if (_isDisposed || generation != _loadGeneration) return;
+      }
+
       final loadedDuration = await _engine.load(source);
       if (_isDisposed || generation != _loadGeneration) return;
 
@@ -296,6 +472,7 @@ class WaveformPlayerController extends ChangeNotifier
       }
       if (_isDisposed || generation != _loadGeneration) return;
 
+      _isLoadingSource = false;
       _emit(
         _state.copyWith(
           status: WavePlaybackStatus.ready,
@@ -304,20 +481,18 @@ class WaveformPlayerController extends ChangeNotifier
         ),
       );
 
-      if (autoPlay) {
+      final startAt = _seekAfterLoad;
+      if (startAt != null && !_isDisposed && generation == _loadGeneration) {
+        await seek(startAt);
+      }
+      if (_playAfterLoad && generation == _loadGeneration) {
         await play();
       }
     } catch (error) {
       if (_isDisposed || generation != _loadGeneration) return;
-      final message = error.toString();
-      _emit(
-        _state.copyWith(
-          status: WavePlaybackStatus.error,
-          errorMessage: message,
-          isExtractingWaveform: false,
-        ),
-      );
-      onError?.call(message);
+      _isLoadingSource = false;
+      _playRequested = _playRequested || _playAfterLoad;
+      _fail(error);
     }
   }
 
@@ -362,47 +537,69 @@ class WaveformPlayerController extends ChangeNotifier
   }
 
   /// Retries loading the most recently attempted [WaveAudioSource].
+  ///
+  /// If playback broke halfway through, it continues from where it stopped.
   Future<void> retry() async {
     final currentSource = _state.source;
     if (_isDisposed || currentSource == null) return;
-    await load(currentSource, autoPlay: _lastAutoPlay);
+    final resumeAt = _state.hasError ? _state.position : Duration.zero;
+    final loading = load(
+      currentSource,
+      autoPlay: _state.hasError ? _failedWhilePlaying : _lastAutoPlay,
+    );
+    if (resumeAt > Duration.zero && _isLoadingSource) await seek(resumeAt);
+    await loading;
   }
 
   /// Starts or resumes audio playback.
+  ///
+  /// Completes once playback has been requested, not when the track ends.
+  /// While a source is loading, playback starts as soon as it is ready.
+  /// Playback failures are reported through [state] and [onError].
   Future<void> play() async {
-    if (_isDisposed || _state.isLoading || _state.hasError) return;
-    if (_state.source == null) return;
+    if (_isDisposed || _state.hasError || _state.source == null) return;
+    if (_isLoadingSource) {
+      _playAfterLoad = true;
+      return;
+    }
 
-    final generation = _loadGeneration;
+    final command = ++_playbackCommand;
+    _playRequested = true;
     await _coordinator.requestFocus(
       this,
       group: playbackGroup,
       exclusive: exclusivePlayback,
     );
-    if (_isDisposed || generation != _loadGeneration) return;
+    if (_isDisposed || command != _playbackCommand) return;
 
     final totalMs = _state.duration.inMilliseconds;
     if (_state.isCompleted ||
         (totalMs > 0 && _state.position.inMilliseconds >= totalMs)) {
-      await _engine.seek(Duration.zero);
-      if (_isDisposed || generation != _loadGeneration) return;
+      try {
+        await _engine.seek(Duration.zero);
+      } catch (_) {
+        // `play()` below reports a broken engine.
+      }
+      if (_isDisposed || command != _playbackCommand) return;
       _emit(_state.copyWith(position: Duration.zero));
     }
 
     _emit(_state.copyWith(status: WavePlaybackStatus.playing));
+    // A listener may have paused or switched tracks in response.
+    if (_isDisposed || command != _playbackCommand) return;
+
+    // Not awaited: engines such as just_audio complete this future only when
+    // playback pauses or ends, which would block callers for the whole track.
+    unawaited(_startEngine(command));
+  }
+
+  Future<void> _startEngine(int command) async {
+    _engineActive = true;
     try {
       await _engine.play();
     } catch (error) {
-      if (_isDisposed || generation != _loadGeneration) return;
-      _coordinator.releaseFocus(this, group: playbackGroup);
-      final message = error.toString();
-      _emit(
-        _state.copyWith(
-          status: WavePlaybackStatus.error,
-          errorMessage: message,
-        ),
-      );
-      onError?.call(message);
+      if (_isDisposed || command != _playbackCommand) return;
+      _fail(error);
     }
   }
 
@@ -410,15 +607,14 @@ class WaveformPlayerController extends ChangeNotifier
   @override
   Future<void> pause() async {
     if (_isDisposed) return;
+    _cancelPlayRequest();
+    _playAfterLoad = false;
     _coordinator.releaseFocus(this, group: playbackGroup);
+    if (_isLoadingSource) return;
     if (_state.isPlaying || _state.isBuffering) {
       _emit(_state.copyWith(status: WavePlaybackStatus.paused));
     }
-    try {
-      await _engine.pause();
-    } catch (_) {
-      // Ignore pause errors on uninitialized engines.
-    }
+    await _halt(_engine.pause);
   }
 
   /// Toggles between playing and paused states.
@@ -428,7 +624,7 @@ class WaveformPlayerController extends ChangeNotifier
       await retry();
       return;
     }
-    if (_state.isPlaying) {
+    if (_state.isPlaying || (_state.isBuffering && _playRequested)) {
       await pause();
     } else {
       await play();
@@ -439,18 +635,26 @@ class WaveformPlayerController extends ChangeNotifier
   @override
   Future<void> stop() async {
     if (_isDisposed) return;
+    _cancelPlayRequest();
+    final command = _playbackCommand;
+    _playAfterLoad = false;
+    _failedWhilePlaying = false;
     _coordinator.releaseFocus(this, group: playbackGroup);
-    try {
-      await _engine.stop();
-    } catch (_) {
-      // Ignore errors when stopping an idle engine.
+    if (_isLoadingSource) {
+      // Let the load finish silently; stopping the engine would fail it.
+      _seekAfterLoad = null;
+      _emit(_state.copyWith(position: Duration.zero));
+      return;
     }
-    if (_isDisposed) return;
+    await _halt(_engine.stop);
+    if (_isDisposed || command != _playbackCommand) return;
     _emit(
       _state.copyWith(
-        status: _state.source == null
-            ? WavePlaybackStatus.idle
-            : WavePlaybackStatus.ready,
+        status: _state.hasError
+            ? null
+            : _state.source == null
+                ? WavePlaybackStatus.idle
+                : WavePlaybackStatus.ready,
         position: Duration.zero,
       ),
     );
@@ -467,6 +671,11 @@ class WaveformPlayerController extends ChangeNotifier
   Future<void> seek(Duration position) async {
     if (_isDisposed) return;
     final clamped = _clampPosition(position);
+    if (_isLoadingSource) {
+      _seekAfterLoad = clamped;
+      _emit(_state.copyWith(position: clamped));
+      return;
+    }
     _activeSeekCount++;
     _emit(_state.copyWith(position: clamped));
     try {
@@ -493,17 +702,22 @@ class WaveformPlayerController extends ChangeNotifier
   void beginScrub() {
     if (_isDisposed) return;
     _isScrubbing = true;
+    _ignoreScrub = false;
   }
 
   /// Updates the displayed position during an interactive slider scrub.
   void updateScrub(Duration position) {
-    if (_isDisposed) return;
+    if (_isDisposed || _ignoreScrub) return;
     _emit(_state.copyWith(position: _clampPosition(position)));
   }
 
   /// Ends an interactive scrub and commits the seek to the audio engine.
   Future<void> endScrub([Duration? finalPosition]) async {
     if (_isDisposed) return;
+    if (_ignoreScrub) {
+      _ignoreScrub = false;
+      return;
+    }
     final target = _clampPosition(finalPosition ?? _state.position);
     _isScrubbing = false;
     await seek(target);
@@ -546,6 +760,7 @@ class WaveformPlayerController extends ChangeNotifier
     if (_isDisposed) return;
     _isDisposed = true;
     _loadGeneration++;
+    _stallTimer?.cancel();
     _coordinator.unregister(this);
     unawaited(_positionSub?.cancel());
     unawaited(_bufferedSub?.cancel());
@@ -553,6 +768,9 @@ class WaveformPlayerController extends ChangeNotifier
     unawaited(_statusSub?.cancel());
     if (_ownsEngine) {
       unawaited(_engine.dispose());
+    } else if (_engineActive) {
+      // The engine belongs to the caller, but nobody controls it any more.
+      unawaited(_halt(_engine.pause));
     }
     super.dispose();
   }

@@ -1,6 +1,6 @@
 name: wave_player
-description: "A production-ready Flutter audio waveform player with reactive controller, real WAV/Web Audio extraction, composable widgets, and Material theming."
-version: 1.0.1
+description: "Flutter audio player with real MP3, AAC/M4A and WAV waveforms extracted in pure Dart, 16 waveform styles, a reactive controller, composable widgets, and Material theming."
+version: 1.1.0
 homepage: https://github.com/QuangNH0606/wave_player
 repository: https://github.com/QuangNH0606/wave_player
 issue_tracker: https://github.com/QuangNH0606/wave_player/issues
@@ -45,3 +45,5 @@ dev_dependencies:
   flutter_lints: ^5.0.0
   flutter_test:
     sdk: flutter
+  just_audio_platform_interface: ^4.6.0
+  plugin_platform_interface: ^2.1.0

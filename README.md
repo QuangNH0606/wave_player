@@ -2,7 +2,7 @@
 
 # wave_player
 
-A Flutter audio player and waveform visualization package with 16 waveform styles, 5 built-in player layouts (including a responsive vinyl turntable), pure-Dart WAV and Web Audio peak extraction, reactive controller state, and Material `ThemeExtension` theming.
+A Flutter audio player and waveform visualization package with 16 waveform styles, 5 built-in player layouts (including a responsive vinyl turntable), real MP3, AAC/M4A and WAV waveforms extracted in pure Dart, reactive controller state, and Material `ThemeExtension` theming.
 
 [![pub package](https://img.shields.io/pub/v/wave_player.svg)](https://pub.dev/packages/wave_player)
 [![pub points](https://img.shields.io/pub/points/wave_player)](https://pub.dev/packages/wave_player/score)
@@ -61,7 +61,7 @@ A Flutter audio player and waveform visualization package with 16 waveform style
 - **Responsive vinyl turntable** (`WaveVinylDisc` / `WaveformPlayerLayout.vinyl`) with 6 disc styles and 4 form factors (`turntable`, `square`, `horizontal`, `miniBar`).
 - **Reactive state management** via `WaveformPlayerController` (`ChangeNotifier` & `ValueListenable<WavePlayerState>`), with speed, volume, loop mode, skip, retry, and race-condition guards.
 - **Multi-player coordination** via `WaveAudioCoordinator` so playing one item automatically pauses other players in the same group.
-- **Tiered waveform extraction** supporting precomputed peaks, LRU caching, `O(N)` resampling, pure-Dart isolate WAV PCM parsing (`8/16/24/32-bit PCM` and `32-bit Float`), Web Audio API decoding on Flutter Web, and custom `WaveformExtractor` / `WaveAudioEngine` implementations.
+- **Tiered waveform extraction** supporting precomputed peaks, LRU caching, `O(N)` resampling, pure-Dart isolate parsing of MP3, AAC/M4A and WAV on every native platform, Web Audio API decoding on Flutter Web, and custom `WaveformExtractor` / `WaveAudioEngine` implementations.
 - **Accessibility & desktop/web input**: `Semantics`, keyboard shortcuts (`Space`, `←/→`, `Home/End`), hover tooltips, RTL support, and `ListView`-compatible horizontal scrubbing.
 
 ---
@@ -84,7 +84,7 @@ flutter pub get
 - **Android, iOS, macOS, Web:** Playback uses [`just_audio`](https://pub.dev/packages/just_audio) by default.
   - **Android:** Declare `<uses-permission android:name="android.permission.INTERNET"/>` in `AndroidManifest.xml` for remote URLs.
   - **iOS / macOS:** Configure `NSAppTransportSecurity` in `Info.plist` if loading non-HTTPS URLs.
-  - **Web:** Browser-side peak decoding via `AudioContext.decodeAudioData` requires `Access-Control-Allow-Origin` headers on remote audio servers; otherwise extraction falls back to deterministic peaks.
+  - **Web:** Browser-side peak decoding via the Web Audio API requires `Access-Control-Allow-Origin` headers on remote audio servers; otherwise extraction falls back to deterministic peaks.
 - **Windows / Linux:** Provide a custom `WaveAudioEngine` implementation (for example wrapping `just_audio_media_kit` or `audioplayers`) via `WaveformPlayer(engine: ...)` or `WaveformPlayerController(engine: ...)`.
 
 ---
@@ -383,7 +383,7 @@ WaveformPlayer.controller(
       children: [
         WavePlayButton(
           isPlaying: state.isPlaying,
-          isLoading: state.isLoading || state.isBuffering,
+          isLoading: state.isLoading,
           onPressed: ctrl.togglePlayPause,
         ),
         const SizedBox(width: 12),
@@ -432,6 +432,7 @@ final controller = WaveformPlayerController(
   initialVolume: 1.0,
   initialLoopMode: WaveLoopMode.off,
   onCompleted: () => debugPrint('Playback completed'),
+  stallTimeout: const Duration(seconds: 20), // Reports an error when no audio arrives for this long
   onError: (msg) => debugPrint('Playback error: $msg'),
 );
 
@@ -526,13 +527,25 @@ WavePlayerThemeScope(
 
 1. **Precomputed peaks (`source.waveform`)** — Used directly without decoding.
 2. **LRU cache & resampler (`WaveformCache`, `WaveformResampler`)** — Reuses cached peaks and resamples in `O(N)` (`peak`, `rms`, or `average`).
-3. **WAV PCM parser (`WavPcmParser`)** — Pure-Dart RIFF/WAVE parser (`8/16/24/32-bit PCM` and `32-bit IEEE Float`) running in an isolate via `compute()`.
-4. **Web Audio API (`WebAudioWaveformExtractor`)** — Decodes MP3/AAC/OGG/WAV via `AudioContext.decodeAudioData` on Flutter Web.
-5. **Custom `WaveformExtractor` → Deterministic fallback (`DeterministicWaveformExtractor`)** — Falls back to repeatable generated amplitudes if no native decoder is provided for compressed formats on mobile/desktop.
+3. **Custom `WaveformExtractor`** — Your own decoder, when provided.
+4. **WAV PCM parser (`WavPcmParser`)** — Pure-Dart RIFF/WAVE parser (`8/16/24/32-bit PCM` and `32-bit IEEE Float`) running in an isolate via `compute()`.
+5. **Web Audio API (`WebAudioWaveformExtractor`)** — Decodes MP3/AAC/OGG/WAV via `decodeAudioData` on Flutter Web.
+6. **MP3 and AAC parser (`CompressedAudioParser`)** — Pure-Dart reader for MP3 (MPEG-1/2/2.5) and AAC-LC/HE-AAC (`.aac`, `.m4a`, `.mp4`) on Android, iOS, macOS, Windows and Linux. It measures loudness directly from the compressed spectrum in an isolate, so an hour of audio takes a fraction of a second.
+7. **Deterministic fallback (`DeterministicWaveformExtractor`)** — Repeatable *generated* amplitudes that do not reflect the audio. Used for formats without a built-in reader (such as OGG, Opus and FLAC on mobile and desktop) and when the audio cannot be read.
+
+> **Long lists:** at most three downloads and three local files are decoded at a time, newest first.
+
+> **Data usage:** for remote URLs the waveform needs its own download of the file (up to 20 MB by default) in addition to playback. Pass precomputed peaks to avoid it, or turn it off for MP3 and AAC:
+>
+> ```dart
+> CompositeWaveformExtractor(
+>   compressedExtractor: CompressedWaveformExtractor(maxDownloadBytes: 0),
+> )
+> ```
 
 ### Custom `WaveformExtractor`
 
-To decode MP3/M4A/AAC peaks natively (e.g., via `just_waveform`, FFmpeg, or a backend peak API):
+To support other formats or use your own peaks (e.g., via FFmpeg or a backend peak API):
 
 ```dart
 class NativePeakExtractor implements WaveformExtractor {

@@ -6,3 +6,6 @@ Future<Uint8List?> readLocalFileBytes(
   required int maxBytes,
 }) async =>
     null;
+
+/// Non-IO stub for identifying a local file version.
+Future<String?> localFileStamp(String path) async => null;
