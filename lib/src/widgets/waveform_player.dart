@@ -826,7 +826,10 @@ class _WaveformPlayerState extends State<WaveformPlayer>
     final viaBuilder = widget.builder != null && controller.isScrubbing;
     if (!_isScrubbing && !viaBuilder) return;
     _isScrubbing = false;
-    scheduleMicrotask(() => controller.endScrub().ignore());
+    scheduleMicrotask(() {
+      // The slider of a custom builder may have ended it by now.
+      if (controller.isScrubbing) controller.endScrub().ignore();
+    });
   }
 
   @override

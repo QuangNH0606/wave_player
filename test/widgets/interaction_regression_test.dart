@@ -94,6 +94,38 @@ void main() {
     });
   }
 
+  testWidgets('a standalone slider removed mid-drag ends the scrub',
+      (tester) async {
+    addTearDown(controller.dispose);
+    await controller.load(_source);
+    await tester.pumpWidget(
+      _app(
+        ValueListenableBuilder(
+          valueListenable: controller,
+          builder: (_, state, __) => WaveformSlider(
+            value: state.position.inMilliseconds.toDouble(),
+            max: state.duration.inMilliseconds.toDouble(),
+            samples: state.waveform,
+            onChangeStart: controller.beginScrub,
+            onChanged: (ms) =>
+                controller.updateScrub(Duration(milliseconds: ms.round())),
+            onChangeEnd: (ms) =>
+                controller.endScrub(Duration(milliseconds: ms.round())),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final gesture = await startDrag(tester);
+
+    await tester.pumpWidget(_app(const SizedBox()));
+    await tester.pump();
+    expect(controller.isScrubbing, isFalse);
+    expect(engine.seekCalls, hasLength(1));
+    await gesture.up();
+    expect(engine.seekCalls, hasLength(1));
+  });
+
   testWidgets('a track change mid-drag ignores the rest of the gesture',
       (tester) async {
     addTearDown(controller.dispose);

@@ -1,6 +1,7 @@
 // TODO: migrate to material_ui once the minimum Flutter version is >=3.47.
 // ignore_for_file: deprecated_member_use
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -90,6 +91,9 @@ class WaveformSlider extends StatefulWidget {
 
   /// Called when an interactive seek gesture finishes or is cancelled, passing
   /// the final committed value.
+  ///
+  /// Also called shortly after the slider was removed in the middle of a drag,
+  /// so check `mounted` before calling `setState`.
   final ValueChanged<double>? onChangeEnd;
 
   /// Optional callback invoked when the user presses `Space` while focused.
@@ -334,6 +338,13 @@ class _WaveformSliderState extends State<WaveformSlider>
 
   @override
   void dispose() {
+    final onChangeEnd = widget.onChangeEnd;
+    if (_isDragging && onChangeEnd != null) {
+      // Whoever handled `onChangeStart` is still waiting for the end. Listeners
+      // must not be notified while the tree is being taken down.
+      final committed = _dragValue;
+      scheduleMicrotask(() => onChangeEnd(committed));
+    }
     _clock.stop();
     _motionTicker.dispose();
     _paintTick.dispose();
