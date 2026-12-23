@@ -78,6 +78,9 @@ abstract interface class WaveAudioEngine {
   Future<Duration?> load(WaveAudioSource source);
 
   /// Starts or resumes playback.
+  ///
+  /// The returned future may complete immediately or only once playback stops;
+  /// `WaveformPlayerController` never waits for it.
   Future<void> play();
 
   /// Pauses playback without resetting the playback position.

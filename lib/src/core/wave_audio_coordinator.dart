@@ -23,7 +23,7 @@ abstract interface class CoordinatedPlayback {
 /// player in that group.
 ///
 /// Use [WaveAudioCoordinator.instance] for app-wide coordination, or create a
-/// dedicated instance via [WaveAudioCoordinator()] for scoped groups or tests.
+/// dedicated instance via [WaveAudioCoordinator.new] for scoped groups or tests.
 class WaveAudioCoordinator extends ChangeNotifier {
   /// Creates an independent [WaveAudioCoordinator] instance.
   WaveAudioCoordinator();
@@ -36,6 +36,7 @@ class WaveAudioCoordinator extends ChangeNotifier {
 
   final Map<String, CoordinatedPlayback> _activeByGroup = {};
   final Set<CoordinatedPlayback> _registered = {};
+  bool _isDisposed = false;
 
   /// Returns the currently active player in [group], or `null` if none.
   CoordinatedPlayback? activePlayer([String group = defaultGroup]) =>
@@ -61,7 +62,11 @@ class WaveAudioCoordinator extends ChangeNotifier {
       return false;
     });
     if (changed) {
-      notifyListeners();
+      // Players are usually unregistered from `State.dispose`, while the widget
+      // tree is locked and listeners must not call `setState`.
+      scheduleMicrotask(() {
+        if (!_isDisposed) notifyListeners();
+      });
     }
   }
 
@@ -77,7 +82,11 @@ class WaveAudioCoordinator extends ChangeNotifier {
     _registered.add(player);
 
     if (exclusive) {
+      // Claim the group before waiting, so a player requesting focus in the
+      // meantime sees (and pauses) this one instead of playing alongside it.
       final previous = _activeByGroup[group];
+      _activeByGroup[group] = player;
+      notifyListeners();
       if (previous != null && !identical(previous, player)) {
         try {
           await previous.pause();
@@ -85,8 +94,6 @@ class WaveAudioCoordinator extends ChangeNotifier {
           // Ignore errors from a disposed or failing peer player.
         }
       }
-      _activeByGroup[group] = player;
-      notifyListeners();
     }
   }
 
@@ -133,6 +140,12 @@ class WaveAudioCoordinator extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _isDisposed = true;
+    super.dispose();
   }
 
   /// Clears all internal tracking without permanently closing the coordinator.

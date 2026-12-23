@@ -93,7 +93,12 @@ final class UrlAudioSource extends WaveAudioSource {
   @override
   int get hashCode => Object.hash(
         url,
-        headers == null ? null : Object.hashAllUnordered(headers!.entries),
+        // `MapEntry` has no value equality, so hash keys and values directly.
+        headers == null
+            ? null
+            : Object.hashAllUnordered(
+                headers!.entries.map((e) => Object.hash(e.key, e.value)),
+              ),
         waveform == null ? null : Object.hashAll(waveform!),
       );
 
