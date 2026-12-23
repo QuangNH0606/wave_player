@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Real waveforms for MP3 and AAC/M4A** on Android, iOS, macOS, Windows and Linux, which used to show a generated shape. The new `CompressedAudioParser` reads the loudness from the compressed spectrum in pure Dart, inside an isolate and without native code. Supports MP3 (MPEG-1/2/2.5) and AAC-LC/HE-AAC in `.aac`, `.m4a` and `.mp4` files.
 - `CompressedWaveformExtractor` and `CompositeWaveformExtractor(compressedExtractor: ...)` to configure size limits and downloads.
+- `WaveformPlayerController(stallTimeout: ...)`, 20 seconds by default.
 
 ### Changed
 - **Waveforms look different:** levels are now relative to the loudest part, so evenly loud music shows its rhythm instead of a solid block. This also applies to WAV files and to all formats on Web.
@@ -18,7 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Playback:** `play()`, `pause()` and `seek()` called while a track is loading are no longer lost, and starting the next track from `onCompleted` works reliably.
-- **Errors:** failures during playback, such as a lost connection, are reported, and `retry()` resumes at the same position.
+- **Errors:** failures during playback are reported, and `retry()` resumes at the same position. This includes a connection lost mid-track on iOS, which kept buffering forever.
+- `WaveformSlider` calls `onChangeEnd` when it is removed in the middle of a drag.
 - **Multiple players:** starting two players at once leaves only the last one playing, and a player resumed by the system pauses the others again.
 - **Waveform cache:** a source that failed to load (for example while offline) is tried again later, and a local file that was replaced gets a new waveform.
 - **Gestures:** changing the track or removing the player during a drag no longer freezes the position.
@@ -28,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Performance
 - Position updates rebuild only the time and the waveform instead of the whole player.
 - The vinyl disc and waveform drawing reuse recorded layers and buffers instead of creating new objects on every frame.
+- At most three downloads and three local files are decoded for their waveform at a time, so long lists stay light on memory.
 - Local files are read inside the isolate, downloads stop as soon as they exceed the size limit, and Web decodes at 8 kHz, which takes about a sixth of the memory.
 
 ## [1.0.1] - 2026-12-18

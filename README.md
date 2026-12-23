@@ -432,6 +432,7 @@ final controller = WaveformPlayerController(
   initialVolume: 1.0,
   initialLoopMode: WaveLoopMode.off,
   onCompleted: () => debugPrint('Playback completed'),
+  stallTimeout: const Duration(seconds: 20), // Reports an error when no audio arrives for this long
   onError: (msg) => debugPrint('Playback error: $msg'),
 );
 
@@ -531,6 +532,8 @@ WavePlayerThemeScope(
 5. **Web Audio API (`WebAudioWaveformExtractor`)** — Decodes MP3/AAC/OGG/WAV via `decodeAudioData` on Flutter Web.
 6. **MP3 and AAC parser (`CompressedAudioParser`)** — Pure-Dart reader for MP3 (MPEG-1/2/2.5) and AAC-LC/HE-AAC (`.aac`, `.m4a`, `.mp4`) on Android, iOS, macOS, Windows and Linux. It measures loudness directly from the compressed spectrum in an isolate, so an hour of audio takes a fraction of a second.
 7. **Deterministic fallback (`DeterministicWaveformExtractor`)** — Repeatable *generated* amplitudes that do not reflect the audio. Used for formats without a built-in reader (such as OGG, Opus and FLAC on mobile and desktop) and when the audio cannot be read.
+
+> **Long lists:** at most three downloads and three local files are decoded at a time, newest first.
 
 > **Data usage:** for remote URLs the waveform needs its own download of the file (up to 20 MB by default) in addition to playback. Pass precomputed peaks to avoid it, or turn it off for MP3 and AAC:
 >
