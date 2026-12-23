@@ -177,4 +177,62 @@ void main() {
     expect(make(), make());
     expect(make().hashCode, make().hashCode);
   });
+
+  group('a stalled connection', () {
+    testWidgets('is reported and retry resumes there', (tester) async {
+      final errors = <String>[];
+      final controller = create(onError: errors.add);
+      await tester.pump();
+      await controller.play();
+      engine
+        ..emitPosition(const Duration(seconds: 12))
+        ..emitStatus(WavePlaybackStatus.buffering);
+      await tester.pump();
+
+      await tester.pump(const Duration(seconds: 15));
+      // Slow, but still receiving audio.
+      engine.emitBuffered(const Duration(seconds: 13));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 15));
+      expect(controller.hasError, isFalse);
+
+      await tester.pump(const Duration(seconds: 6));
+      expect(controller.hasError, isTrue);
+      expect(errors, hasLength(1));
+      expect(engine.pauseCallCount, 1);
+
+      await controller.retry();
+      await tester.pump();
+      expect(controller.isPlaying, isTrue);
+      expect(engine.seekCalls.last, const Duration(seconds: 12));
+      controller.dispose();
+    });
+
+    testWidgets('is not reported while paused', (tester) async {
+      final controller = create();
+      await tester.pump();
+      await controller.play();
+      engine.emitStatus(WavePlaybackStatus.buffering);
+      await tester.pump();
+      await controller.pause();
+      await tester.pump(const Duration(minutes: 1));
+      expect(controller.hasError, isFalse);
+      controller.dispose();
+    });
+
+    testWidgets('keeps waiting without a timeout', (tester) async {
+      final controller = WaveformPlayerController(
+        initialSource: _a,
+        engine: engine,
+        coordinator: coordinator,
+        stallTimeout: null,
+      );
+      await tester.pump();
+      await controller.play();
+      engine.emitStatus(WavePlaybackStatus.buffering);
+      await tester.pump(const Duration(minutes: 1));
+      expect(controller.isBuffering, isTrue);
+      controller.dispose();
+    });
+  });
 }

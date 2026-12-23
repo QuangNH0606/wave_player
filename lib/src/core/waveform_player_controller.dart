@@ -35,6 +35,9 @@ class WaveformPlayerController extends ChangeNotifier
   /// When [initialSource] is provided, loading begins immediately.
   /// Provide a custom [engine] (for example on Windows/Linux or in tests),
   /// custom [extractor], or scoped [coordinator] as needed.
+  ///
+  /// Playback that receives no audio for [stallTimeout] is reported as an
+  /// error, so the user can retry. Pass `null` to keep waiting.
   WaveformPlayerController({
     WaveAudioSource? initialSource,
     bool autoPlay = false,
@@ -47,6 +50,7 @@ class WaveformPlayerController extends ChangeNotifier
     double initialVolume = 1.0,
     WaveLoopMode initialLoopMode = WaveLoopMode.off,
     int waveformSampleCount = CompositeWaveformExtractor.defaultSampleCount,
+    this.stallTimeout = const Duration(seconds: 20),
     this.onPlayingChanged,
     this.onPositionChanged,
     this.onCompleted,
@@ -74,6 +78,12 @@ class WaveformPlayerController extends ChangeNotifier
 
   /// Coordination group used by [WaveAudioCoordinator].
   final String playbackGroup;
+
+  /// How long playback may buffer without receiving any audio before it counts
+  /// as failed, or `null` to wait forever.
+  ///
+  /// Some platforms, such as iOS, never report a connection lost mid-track.
+  final Duration? stallTimeout;
 
   /// Optional callback fired whenever [isPlaying] changes.
   final ValueChanged<bool>? onPlayingChanged;
@@ -131,6 +141,8 @@ class WaveformPlayerController extends ChangeNotifier
   bool _engineActive = false;
 
   bool _lastAutoPlay = false;
+
+  Timer? _stallTimer;
 
   StreamSubscription<Duration>? _positionSub;
   StreamSubscription<Duration>? _bufferedSub;
@@ -206,7 +218,10 @@ class WaveformPlayerController extends ChangeNotifier
     if (_isDisposed || next == _state) return;
     final wasPlaying = _state.isPlaying;
     final previousPos = _state.position;
+    final madeProgress = previousPos != next.position ||
+        _state.bufferedPosition != next.bufferedPosition;
     _state = next;
+    _watchForStall(restart: madeProgress);
     notifyListeners();
 
     if (wasPlaying != next.isPlaying) {
@@ -215,6 +230,24 @@ class WaveformPlayerController extends ChangeNotifier
     if (previousPos != next.position) {
       onPositionChanged?.call(next.position);
     }
+  }
+
+  void _watchForStall({required bool restart}) {
+    final timeout = stallTimeout;
+    if (timeout == null || !_state.isBuffering || !_playRequested) {
+      _stallTimer?.cancel();
+      _stallTimer = null;
+      return;
+    }
+    if (_stallTimer != null && !restart) return;
+    _stallTimer?.cancel();
+    _stallTimer = Timer(timeout, () {
+      _stallTimer = null;
+      if (!_state.isBuffering || !_playRequested) return;
+      _onEngineError(
+        'Playback stalled: no audio received for ${timeout.inSeconds} seconds',
+      );
+    });
   }
 
   void _onEnginePosition(Duration position) {
@@ -727,6 +760,7 @@ class WaveformPlayerController extends ChangeNotifier
     if (_isDisposed) return;
     _isDisposed = true;
     _loadGeneration++;
+    _stallTimer?.cancel();
     _coordinator.unregister(this);
     unawaited(_positionSub?.cancel());
     unawaited(_bufferedSub?.cancel());
