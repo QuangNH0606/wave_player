@@ -1,6 +1,6 @@
 /// Wave Player — A production-ready Flutter audio waveform visualization and
-/// playback package with a reactive controller, real WAV/Web Audio waveform
-/// extraction, composable widgets, and Material theming.
+/// playback package with a reactive controller, real MP3, AAC/M4A and WAV
+/// waveform extraction, composable widgets, and Material theming.
 library;
 
 // Core audio abstractions & reactive controller
